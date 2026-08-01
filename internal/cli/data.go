@@ -1,0 +1,206 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/mathisarends/fitbitctl/internal/googlehealth"
+)
+
+type dataTypesCommand struct{}
+
+type listFlags struct {
+	Start     string `help:"Inclusive start (YYYY-MM-DD or RFC3339)."`
+	End       string `help:"Exclusive end (YYYY-MM-DD or RFC3339)."`
+	Filter    string `help:"Raw AIP-160 filter; mutually exclusive with start/end."`
+	PageSize  int    `help:"Maximum data points per page."`
+	PageToken string `help:"Continue from this page token."`
+	AllPages  bool   `help:"Follow all next-page tokens."`
+}
+
+type dataListCommand struct {
+	Type string `arg:"" required:"" help:"Data type ID from data types."`
+	listFlags
+}
+
+type dataReconcileCommand struct {
+	Type string `arg:"" required:"" help:"Data type ID from data types."`
+	listFlags
+}
+
+type dataGetCommand struct {
+	Type string `arg:"" required:"" help:"Data type ID."`
+	ID   string `arg:"" required:"" help:"Data point ID."`
+}
+
+type dataRollupCommand struct {
+	Type             string        `arg:"" required:"" help:"Data type ID."`
+	Start            string        `required:"" help:"Inclusive RFC3339 timestamp."`
+	End              string        `required:"" help:"Exclusive RFC3339 timestamp."`
+	Window           time.Duration `help:"Physical aggregation window." default:"1h"`
+	PageSize         int           `help:"Maximum rollups per page."`
+	DataSourceFamily string        `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
+	AllPages         bool          `help:"Follow all next-page tokens."`
+}
+
+type dataDailyRollupCommand struct {
+	Type             string `arg:"" required:"" help:"Data type ID."`
+	Start            string `required:"" help:"Inclusive civil date (YYYY-MM-DD)."`
+	End              string `required:"" help:"Exclusive civil date (YYYY-MM-DD)."`
+	WindowDays       int    `help:"Civil aggregation window in days." default:"1"`
+	PageSize         int    `help:"Maximum rollups per page."`
+	DataSourceFamily string `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
+	AllPages         bool   `help:"Follow all next-page tokens."`
+}
+
+type exerciseExportTCXCommand struct {
+	ID          string `arg:"" required:"" help:"Exercise data point ID."`
+	Output      string `short:"o" help:"Write TCX to this file instead of stdout." type:"path"`
+	PartialData bool   `help:"Return TCX even when GPS samples are unavailable."`
+}
+
+func (*dataTypesCommand) Run(runtime *Runtime) error {
+	return runtime.output(googlehealth.DataTypes, func() error {
+		writer := tabwriter.NewWriter(runtime.stdout, 0, 4, 2, ' ', 0)
+		_, _ = fmt.Fprintln(writer, "TYPE\tKIND\tOPERATIONS\tSCOPE")
+		for _, dataType := range googlehealth.DataTypes {
+			_, _ = fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", dataType.ID, dataType.Kind, strings.Join(dataType.Operations, ","), scopeSuffix(dataType.Scope))
+		}
+		return writer.Flush()
+	})
+}
+
+func (command *dataListCommand) Run(runtime *Runtime) error {
+	return runDataList(runtime, command.Type, "list", command.listFlags)
+}
+
+func (command *dataReconcileCommand) Run(runtime *Runtime) error {
+	return runDataList(runtime, command.Type, "reconcile", command.listFlags)
+}
+
+func runDataList(runtime *Runtime, typeID, operation string, flags listFlags) error {
+	dataType, err := googlehealth.FindDataType(typeID)
+	if err != nil {
+		return &commandError{Code: "unknown_data_type", Message: err.Error(), ExitCode: 2, Cause: err}
+	}
+	if flags.Filter != "" && (flags.Start != "" || flags.End != "") {
+		return &commandError{Code: "usage", Message: "--filter is mutually exclusive with --start and --end", ExitCode: 2}
+	}
+	filter := flags.Filter
+	if filter == "" {
+		filter, err = googlehealth.BuildTimeFilter(dataType, flags.Start, flags.End)
+		if err != nil {
+			return &commandError{Code: "invalid_filter", Message: err.Error(), ExitCode: 2, Cause: err}
+		}
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	raw, err := client.ListData(runtime.ctx, dataType.ID, operation, googlehealth.ListOptions{Filter: filter, PageSize: flags.PageSize, PageToken: flags.PageToken, AllPages: flags.AllPages})
+	if err != nil {
+		return err
+	}
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+}
+
+func (command *dataGetCommand) Run(runtime *Runtime) error {
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	raw, err := client.GetData(runtime.ctx, command.Type, command.ID)
+	if err != nil {
+		return err
+	}
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+}
+
+func (command *dataRollupCommand) Run(runtime *Runtime) error {
+	start, end, err := parseRange(command.Start, command.End, time.RFC3339)
+	if err != nil {
+		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	raw, err := client.Rollup(runtime.ctx, command.Type, googlehealth.RollupOptions{
+		Start: start, End: end, Window: command.Window, PageSize: command.PageSize,
+		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
+	})
+	if err != nil {
+		return err
+	}
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+}
+
+func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
+	start, end, err := parseRange(command.Start, command.End, time.DateOnly)
+	if err != nil {
+		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	raw, err := client.DailyRollup(runtime.ctx, command.Type, googlehealth.RollupOptions{
+		Start: start, End: end, WindowDays: command.WindowDays, PageSize: command.PageSize,
+		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
+	})
+	if err != nil {
+		return err
+	}
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+}
+
+func (command *exerciseExportTCXCommand) Run(runtime *Runtime) error {
+	if runtime.root.Fields != "" {
+		return &commandError{Code: "usage", Message: "--fields cannot be used with TCX output", ExitCode: 2}
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	data, err := client.ExportExerciseTCX(runtime.ctx, command.ID, command.PartialData)
+	if err != nil {
+		return err
+	}
+	if command.Output != "" {
+		if err := os.WriteFile(command.Output, data, 0o600); err != nil {
+			return fmt.Errorf("write TCX file: %w", err)
+		}
+		return runtime.output(map[string]any{"output": command.Output, "bytes": len(data)}, func() error {
+			_, err := fmt.Fprintf(runtime.stdout, "Wrote %d bytes to %s.\n", len(data), command.Output)
+			return err
+		})
+	}
+	if runtime.root.JSON {
+		return &commandError{Code: "usage", Message: "--json requires --output for TCX export", Hint: "Pass --output and JSON will describe the written file.", ExitCode: 2}
+	}
+	_, err = runtime.stdout.Write(data)
+	return err
+}
+
+func parseRange(startValue, endValue, layout string) (time.Time, time.Time, error) {
+	start, err := time.Parse(layout, startValue)
+	if err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("invalid start %q: expected %s", startValue, layout)
+	}
+	end, err := time.Parse(layout, endValue)
+	if err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("invalid end %q: expected %s", endValue, layout)
+	}
+	if !end.After(start) {
+		return time.Time{}, time.Time{}, errors.New("end must be after start")
+	}
+	return start, end, nil
+}
+
+func scopeSuffix(scope string) string {
+	return strings.TrimPrefix(scope, "https://www.googleapis.com/auth/googlehealth.")
+}
