@@ -111,8 +111,9 @@ fitbitctl data types
 fitbitctl --json --fields=id,kind,operations data types
 ```
 
-Then query raw or reconciled data. Dates are converted to UTC midnight; RFC3339
-timestamps preserve precise ranges.
+Then query raw or reconciled data. Date-only values use the API's documented
+daily/civil semantics and UTC midnight for physical filters; RFC3339 timestamps
+preserve precise ranges.
 
 ```sh
 fitbitctl data list steps --start 2026-07-01 --end 2026-07-08
