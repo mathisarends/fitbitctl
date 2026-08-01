@@ -23,11 +23,10 @@ jobs:
           cache: true
       - name: Check formatting
         if: runner.os != 'Windows'
-        run: test -z "$(gofmt -l ./cmd ./internal)"
+        run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - name: Vet
         run: go vet ./...
       - name: Test
         run: go test -race ./...
       - name: Build
         run: go build ./cmd/fitbitctl
-
