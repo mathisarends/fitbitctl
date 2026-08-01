@@ -208,7 +208,7 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values) (js
 		return nil, err
 	}
 	if !json.Valid(body) {
-		return nil, errors.New("Google Health API returned invalid JSON")
+		return nil, errors.New("google health API returned invalid JSON")
 	}
 	return json.RawMessage(body), nil
 }
@@ -325,10 +325,7 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, payload []byte, accept, accessToken string) ([]byte, int, error) {
-	attempts := c.MaxAttempts
-	if attempts < 1 {
-		attempts = 1
-	}
+	attempts := max(c.MaxAttempts, 1)
 	for attempt := 0; attempt < attempts; attempt++ {
 		endpoint := strings.TrimRight(c.BaseURL, "/") + path
 		if len(query) > 0 {
