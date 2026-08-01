@@ -68,7 +68,7 @@ var DataTypes = []DataType{
 	dataType("height", "sample", ScopeHealth, "list", "get", "reconcile"),
 	dataType("hydration-log", "session", ScopeNutrition, "list", "get", "reconcile", "rollup", "daily-rollup"),
 	dataType("irregular-rhythm-notification", "session", ScopeIRN, "list"),
-	dataType("nutrition-log", "sample", ScopeNutrition, "list", "get", "reconcile", "rollup", "daily-rollup"),
+	dataType("nutrition-log", "session", ScopeNutrition, "list", "get", "reconcile", "rollup", "daily-rollup"),
 	dataType("oxygen-saturation", "sample", ScopeHealth, "list", "reconcile"),
 	dataType("respiratory-rate-sleep-summary", "sample", ScopeHealth, "list", "reconcile"),
 	dataType("run-vo2-max", "sample", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
