@@ -1,0 +1,176 @@
+# CLI reference
+
+`fitbitctl` is designed for terminals, scripts, and autonomous agents. This
+document defines its stable process-level contract.
+
+## Global flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | Emit JSON to stdout and disable interactive login. |
+| `--compact` | Emit single-line JSON instead of indented JSON. |
+| `--fields=a,b` | Project top-level object fields; implies JSON. |
+| `--no-input` | Never prompt or launch a browser. |
+| `--env-file PATH` | Load configuration from a dotenv file (default `.env`). |
+| `--token-path PATH` | Override the local OAuth token path. |
+
+Global flags can appear before or after subcommands.
+
+## Authentication commands
+
+### `auth url`
+
+Creates a random state value and PKCE verifier, saves them beside the token file
+for 15 minutes, and prints the Google authorization URL.
+
+```sh
+fitbitctl --json auth url --scopes activity,health,sleep
+```
+
+Scope aliases are `activity`, `ecg`, `health`, `irn`, `location`, `nutrition`,
+`profile`, `settings`, and `sleep`. Full Google scope URLs are also accepted.
+Write scopes are intentionally rejected.
+
+### `auth login`
+
+Without `--code`, starts the configured loopback listener and waits up to five
+minutes. `--open` launches the system browser. Without `--open`, copy the URL
+printed to stderr into a browser.
+
+With `--code`, loads the pending session created by `auth url`, validates state
+when a full callback URL is supplied, exchanges the code with its PKCE verifier,
+and persists the token.
+
+```sh
+fitbitctl auth login --open
+fitbitctl --json --no-input auth login --code 'https://localhost/callback?...'
+```
+
+### Token management
+
+```sh
+fitbitctl auth status
+fitbitctl auth status --show-secrets
+fitbitctl auth refresh
+fitbitctl auth logout
+```
+
+`logout` deletes only the local token and pending authorization session. It does
+not revoke the grant in the Google Account.
+
+## Resource commands
+
+```text
+identity                 Google Health and legacy Fitbit user IDs
+profile                  user-entered profile information
+settings                 locale, timezone, units, and stride settings
+irn-profile              irregular-rhythm enrollment and sync status
+device list              paired first-party watches and trackers
+device get ID            one paired device
+```
+
+## Data commands
+
+`data types` is the authoritative local catalog. Every type has a record kind,
+required scope, filter identifier, and set of supported read operations.
+
+### Raw and reconciled lists
+
+```text
+data list TYPE [--start VALUE] [--end VALUE] [--page-size N]
+               [--page-token TOKEN] [--all-pages]
+data reconcile TYPE [same flags]
+```
+
+`--start` and `--end` generate the field appropriate to the type:
+
+| Record kind | Filter field |
+| --- | --- |
+| interval/session | `<type>.interval.start_time` |
+| sample | `<type>.sample_time.physical_time` |
+| daily | `<type>.date` |
+| sleep | `sleep.interval.end_time` |
+| ECG | `electrocardiogram.interval.start_time` (start only) |
+
+Endpoint type IDs use kebab case (`heart-rate`); filter identifiers use snake
+case (`heart_rate`). Date-only physical values become UTC midnight. Use RFC3339
+with an offset to make timezone intent explicit.
+
+`--filter` bypasses generated filters and accepts Google's raw AIP-160 syntax.
+It is mutually exclusive with `--start` and `--end`.
+
+Page size is capped at 10,000. The Google API caps exercise and sleep pages at
+25. Without `--all-pages`, `nextPageToken` is returned untouched.
+
+### Get
+
+`data get TYPE ID` is available only for identifiable types listed with the
+`get` operation. The ID can be copied from the final segment of a data point's
+`name` field.
+
+### Rollups
+
+```sh
+fitbitctl data rollup steps \
+  --start 2026-07-01T00:00:00Z --end 2026-07-02T00:00:00Z --window 15m
+
+fitbitctl data daily-rollup steps \
+  --start 2026-07-01 --end 2026-08-01 --window-days 1
+```
+
+Both commands accept `--data-source-family`:
+
+- `all-sources` (default): reconciled data from all sources
+- `google-wearables`: Fitbit and Pixel tracker/watch sources
+- `google-sources`: all Google first-party sources
+
+The client enforces Google's current maximum range: 14 days for heart rate,
+active minutes, total calories, and calories in heart-rate zones; 90 days for
+other types.
+
+### Exercise TCX
+
+```sh
+fitbitctl exercise export-tcx ID --output activity.tcx
+```
+
+This endpoint requires both activity and location scopes. Without `--output`,
+raw XML is written to stdout. JSON mode requires `--output` and reports the path
+and byte count instead.
+
+## Output contract
+
+Human mode uses tables for catalogs and device lists, and pretty JSON where the
+Google API's union schema makes a fixed table misleading. JSON mode preserves
+Google's field names and number/string representation.
+
+stdout never contains prompts, errors, or login URLs. stderr never contains
+successful command data. This separation is stable and safe for shell pipes.
+
+## Error and exit contract
+
+JSON errors are written to stderr:
+
+```json
+{
+  "error": {
+    "code": "invalid_argument",
+    "message": "The filter is invalid.",
+    "hint": "Optional recovery guidance.",
+    "status": 400
+  }
+}
+```
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Runtime, network, or API failure |
+| `2` | Invalid command usage or missing configuration |
+| `3` | Authentication/authorization required or rejected |
+| `4` | Resource not found |
+
+Google's API status string is lowercased for API error codes. CLI-generated
+codes such as `missing_config`, `invalid_filter`, and `auth_required` remain
+stable identifiers.
+
