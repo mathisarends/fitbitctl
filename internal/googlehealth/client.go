@@ -42,10 +42,11 @@ func NewClient(store TokenStore, oauth *OAuthClient) (*Client, error) {
 }
 
 type ListOptions struct {
-	Filter    string
-	PageSize  int
-	PageToken string
-	AllPages  bool
+	Filter           string
+	PageSize         int
+	PageToken        string
+	DataSourceFamily string
+	AllPages         bool
 }
 
 type RollupOptions struct {
@@ -104,7 +105,11 @@ func (c *Client) ListData(ctx context.Context, typeID, operation string, options
 	if operation == "reconcile" {
 		path += ":reconcile"
 	}
-	return c.getPages(ctx, path, listQuery(options), options.AllPages)
+	query := listQuery(options)
+	if operation == "reconcile" && options.DataSourceFamily != "" {
+		query.Set("dataSourceFamily", "users/me/dataSourceFamilies/"+options.DataSourceFamily)
+	}
+	return c.getPages(ctx, path, query, options.AllPages)
 }
 
 func (c *Client) GetData(ctx context.Context, typeID, id string) (json.RawMessage, error) {

@@ -86,9 +86,10 @@ data reconcile TYPE [same flags]
 
 | Record kind | Filter field |
 | --- | --- |
-| interval/session | `<type>.interval.start_time` |
+| interval | `<type>.interval.start_time` |
 | sample | `<type>.sample_time.physical_time` |
 | daily | `<type>.date` |
+| session | `<type>.interval.civil_start_time` |
 | sleep | `sleep.interval.end_time` |
 | ECG | `electrocardiogram.interval.start_time` (start only) |
 
@@ -98,6 +99,9 @@ with an offset to make timezone intent explicit.
 
 `--filter` bypasses generated filters and accepts Google's raw AIP-160 syntax.
 It is mutually exclusive with `--start` and `--end`.
+
+`data reconcile` additionally accepts `--data-source-family`. This can select
+only Google wearable records before reconciliation.
 
 Page size is capped at 10,000. The Google API caps exercise and sleep pages at
 25. Without `--all-pages`, `nextPageToken` is returned untouched.
@@ -173,4 +177,3 @@ JSON errors are written to stderr:
 Google's API status string is lowercased for API error codes. CLI-generated
 codes such as `missing_config`, `invalid_filter`, and `auth_required` remain
 stable identifiers.
-

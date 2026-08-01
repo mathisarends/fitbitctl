@@ -117,7 +117,7 @@ timestamps preserve precise ranges.
 ```sh
 fitbitctl data list steps --start 2026-07-01 --end 2026-07-08
 fitbitctl data list heart-rate --start 2026-07-01T08:00:00+02:00 --end 2026-07-01T10:00:00+02:00 --all-pages
-fitbitctl data reconcile sleep --start 2026-07-01 --end 2026-07-08
+fitbitctl data reconcile sleep --start 2026-07-01 --end 2026-07-08 --data-source-family google-wearables
 fitbitctl data list daily-resting-heart-rate --start 2026-07-01 --end 2026-08-01
 fitbitctl data list oxygen-saturation --start 2026-07-01 --end 2026-07-08
 ```
@@ -189,4 +189,3 @@ make build
 
 The implementation target and API decisions are recorded in [SPEC.md](SPEC.md).
 Release instructions are in [docs/releasing.md](docs/releasing.md).
-

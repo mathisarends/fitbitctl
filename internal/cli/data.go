@@ -28,7 +28,8 @@ type dataListCommand struct {
 }
 
 type dataReconcileCommand struct {
-	Type string `arg:"" required:"" help:"Data type ID from data types."`
+	Type             string `arg:"" required:"" help:"Data type ID from data types."`
+	DataSourceFamily string `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
 	listFlags
 }
 
@@ -75,14 +76,14 @@ func (*dataTypesCommand) Run(runtime *Runtime) error {
 }
 
 func (command *dataListCommand) Run(runtime *Runtime) error {
-	return runDataList(runtime, command.Type, "list", command.listFlags)
+	return runDataList(runtime, command.Type, "list", "", command.listFlags)
 }
 
 func (command *dataReconcileCommand) Run(runtime *Runtime) error {
-	return runDataList(runtime, command.Type, "reconcile", command.listFlags)
+	return runDataList(runtime, command.Type, "reconcile", command.DataSourceFamily, command.listFlags)
 }
 
-func runDataList(runtime *Runtime, typeID, operation string, flags listFlags) error {
+func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, flags listFlags) error {
 	dataType, err := googlehealth.FindDataType(typeID)
 	if err != nil {
 		return &commandError{Code: "unknown_data_type", Message: err.Error(), ExitCode: 2, Cause: err}
@@ -101,7 +102,10 @@ func runDataList(runtime *Runtime, typeID, operation string, flags listFlags) er
 	if err != nil {
 		return err
 	}
-	raw, err := client.ListData(runtime.ctx, dataType.ID, operation, googlehealth.ListOptions{Filter: filter, PageSize: flags.PageSize, PageToken: flags.PageToken, AllPages: flags.AllPages})
+	raw, err := client.ListData(runtime.ctx, dataType.ID, operation, googlehealth.ListOptions{
+		Filter: filter, PageSize: flags.PageSize, PageToken: flags.PageToken,
+		DataSourceFamily: dataSourceFamily, AllPages: flags.AllPages,
+	})
 	if err != nil {
 		return err
 	}

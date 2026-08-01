@@ -19,6 +19,7 @@ func TestBuildTimeFilter(t *testing.T) {
 		{"steps", "2026-08-01", "2026-08-02", `steps.interval.start_time >= "2026-08-01T00:00:00Z" AND steps.interval.start_time < "2026-08-02T00:00:00Z"`},
 		{"weight", "2026-08-01T01:00:00+02:00", "", `weight.sample_time.physical_time >= "2026-07-31T23:00:00Z"`},
 		{"sleep", "2026-08-01", "2026-08-02", `sleep.interval.end_time >= "2026-08-01T00:00:00Z" AND sleep.interval.end_time < "2026-08-02T00:00:00Z"`},
+		{"exercise", "2026-08-01T08:00:00+02:00", "2026-08-02T08:00:00+02:00", `exercise.interval.civil_start_time >= "2026-08-01T08:00:00" AND exercise.interval.civil_start_time < "2026-08-02T08:00:00"`},
 		{"daily-resting-heart-rate", "2026-08-01", "2026-08-02", `daily_resting_heart_rate.date >= "2026-08-01" AND daily_resting_heart_rate.date < "2026-08-02"`},
 	}
 	for _, test := range cases {
@@ -27,6 +28,21 @@ func TestBuildTimeFilter(t *testing.T) {
 		if err != nil || got != test.want {
 			t.Errorf("%s: got %q err=%v, want %q", test.id, got, err, test.want)
 		}
+	}
+}
+
+func TestReconcileSetsWearableDataSourceFamily(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Query().Get("dataSourceFamily") != "users/me/dataSourceFamilies/google-wearables" {
+			t.Errorf("dataSourceFamily = %q", request.URL.Query().Get("dataSourceFamily"))
+		}
+		_, _ = io.WriteString(writer, `{"dataPoints":[]}`)
+	}))
+	defer server.Close()
+	client := testClient(t, server.URL, &Token{AccessToken: "access", Expiry: time.Now().Add(time.Hour)})
+	_, err := client.ListData(context.Background(), "steps", "reconcile", ListOptions{DataSourceFamily: "google-wearables"})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
