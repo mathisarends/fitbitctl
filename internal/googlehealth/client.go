@@ -16,6 +16,7 @@ import (
 )
 
 const DefaultBaseURL = "https://health.googleapis.com"
+const maxResponseBytes = 50 << 20
 
 type Client struct {
 	BaseURL     string
@@ -350,10 +351,16 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			}
 			continue
 		}
-		body, readErr := io.ReadAll(io.LimitReader(response.Body, 50<<20))
+		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 		_ = response.Body.Close()
 		if readErr != nil {
 			return nil, response.StatusCode, fmt.Errorf("read Google Health response: %w", readErr)
+		}
+		if len(body) > maxResponseBytes {
+			if response.StatusCode >= 200 && response.StatusCode < 300 {
+				return nil, response.StatusCode, fmt.Errorf("Google Health response exceeds the %d MiB limit", maxResponseBytes>>20)
+			}
+			body = body[:maxResponseBytes]
 		}
 		if !retryableStatus(response.StatusCode) || attempt+1 == attempts {
 			return body, response.StatusCode, nil

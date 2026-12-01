@@ -145,7 +145,8 @@ fitbitctl exercise export-tcx ID --output activity.tcx
 
 This endpoint requires both activity and location scopes. Without `--output`,
 raw XML is written to stdout. JSON mode requires `--output` and reports the path
-and byte count instead.
+and byte count instead. Responses larger than 50 MiB fail before writing any TCX
+bytes.
 
 ## Output contract
 

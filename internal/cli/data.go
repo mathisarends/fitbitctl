@@ -166,6 +166,9 @@ func (command *exerciseExportTCXCommand) Run(runtime *Runtime) error {
 	if runtime.root.Fields != "" {
 		return &commandError{Code: "usage", Message: "--fields cannot be used with TCX output", ExitCode: 2}
 	}
+	if runtime.root.JSON && command.Output == "" {
+		return &commandError{Code: "usage", Message: "--json requires --output for TCX export", Hint: "Pass --output and JSON will describe the written file.", ExitCode: 2}
+	}
 	client, err := runtime.client()
 	if err != nil {
 		return err
@@ -182,9 +185,6 @@ func (command *exerciseExportTCXCommand) Run(runtime *Runtime) error {
 			_, err := fmt.Fprintf(runtime.stdout, "Wrote %d bytes to %s.\n", len(data), command.Output)
 			return err
 		})
-	}
-	if runtime.root.JSON {
-		return &commandError{Code: "usage", Message: "--json requires --output for TCX export", Hint: "Pass --output and JSON will describe the written file.", ExitCode: 2}
 	}
 	_, err = runtime.stdout.Write(data)
 	return err
