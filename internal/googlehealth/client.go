@@ -18,14 +18,15 @@ import (
 const DefaultBaseURL = "https://health.googleapis.com"
 
 type Client struct {
-	BaseURL     string
-	Doer        HTTPDoer
-	Store       TokenStore
-	OAuth       *OAuthClient
-	MaxAttempts int
-	Now         func() time.Time
-	Sleep       func(context.Context, time.Duration) error
-	refreshMu   sync.Mutex
+	BaseURL        string
+	Doer           HTTPDoer
+	Store          TokenStore
+	OAuth          *OAuthClient
+	MaxAttempts    int
+	RequestTimeout time.Duration
+	Now            func() time.Time
+	Sleep          func(context.Context, time.Duration) error
+	refreshMu      sync.Mutex
 }
 
 func NewClient(store TokenStore, oauth *OAuthClient) (*Client, error) {
@@ -55,6 +56,7 @@ type RollupOptions struct {
 	Window           time.Duration
 	WindowDays       int
 	PageSize         int
+	PageToken        string
 	DataSourceFamily string
 	AllPages         bool
 }
@@ -176,7 +178,7 @@ func (c *Client) rollup(ctx context.Context, typeID, operation string, options R
 		body["range"] = map[string]any{"start": civilDate(options.Start), "end": civilDate(options.End)}
 		body["windowSizeDays"] = windowDays
 	}
-	return c.postPages(ctx, path, body, options.AllPages)
+	return c.postPages(ctx, path, body, options.PageToken, options.AllPages)
 }
 
 func (c *Client) ExportExerciseTCX(ctx context.Context, id string, partial bool) ([]byte, error) {
@@ -185,7 +187,7 @@ func (c *Client) ExportExerciseTCX(ctx context.Context, id string, partial bool)
 		query.Set("partialData", "true")
 	}
 	path := "/v4/users/me/dataTypes/exercise/dataPoints/" + url.PathEscape(id) + ":exportExerciseTcx"
-	return c.request(ctx, http.MethodGet, path, query, nil, "application/vnd.garmin.tcx+xml", true)
+	return c.request(ctx, http.MethodGet, path, query, nil, "application/vnd.garmin.tcx+xml")
 }
 
 func listQuery(options ListOptions) url.Values {
@@ -203,7 +205,7 @@ func listQuery(options ListOptions) url.Values {
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values) (json.RawMessage, error) {
-	body, err := c.request(ctx, http.MethodGet, path, query, nil, "application/json", true)
+	body, err := c.request(ctx, http.MethodGet, path, query, nil, "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -213,97 +215,21 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values) (js
 	return json.RawMessage(body), nil
 }
 
-func (c *Client) getPages(ctx context.Context, path string, query url.Values, allPages bool) (json.RawMessage, error) {
-	var pages []json.RawMessage
-	for {
-		page, err := c.getJSON(ctx, path, query)
-		if err != nil {
-			return nil, err
-		}
-		pages = append(pages, page)
-		if !allPages {
-			break
-		}
-		token, err := nextPageToken(page)
-		if err != nil || token == "" {
-			if err != nil {
-				return nil, err
-			}
-			break
-		}
-		query.Set("pageToken", token)
+func (c *Client) requestContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := c.RequestTimeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
 	}
-	return mergePages(pages)
+	return context.WithTimeout(ctx, timeout)
 }
 
-func (c *Client) postPages(ctx context.Context, path string, requestBody map[string]any, allPages bool) (json.RawMessage, error) {
-	var pages []json.RawMessage
-	for {
-		encoded, err := json.Marshal(requestBody)
-		if err != nil {
-			return nil, err
-		}
-		responseBody, err := c.request(ctx, http.MethodPost, path, nil, encoded, "application/json", true)
-		if err != nil {
-			return nil, err
-		}
-		page := json.RawMessage(responseBody)
-		pages = append(pages, page)
-		if !allPages {
-			break
-		}
-		token, err := nextPageToken(page)
-		if err != nil || token == "" {
-			if err != nil {
-				return nil, err
-			}
-			break
-		}
-		requestBody["pageToken"] = token
-	}
-	return mergePages(pages)
+func (c *Client) request(ctx context.Context, method, path string, query url.Values, payload []byte, accept string) ([]byte, error) {
+	ctx, cancel := c.requestContext(ctx)
+	defer cancel()
+	return c.requestWithAuthRetry(ctx, method, path, query, payload, accept, true)
 }
 
-func nextPageToken(page json.RawMessage) (string, error) {
-	var envelope struct {
-		NextPageToken string `json:"nextPageToken"`
-	}
-	if err := json.Unmarshal(page, &envelope); err != nil {
-		return "", fmt.Errorf("decode page: %w", err)
-	}
-	return envelope.NextPageToken, nil
-}
-
-func mergePages(pages []json.RawMessage) (json.RawMessage, error) {
-	if len(pages) == 1 {
-		return pages[0], nil
-	}
-	combined := map[string]json.RawMessage{}
-	for index, page := range pages {
-		var object map[string]json.RawMessage
-		if err := json.Unmarshal(page, &object); err != nil {
-			return nil, err
-		}
-		for key, value := range object {
-			if key == "nextPageToken" {
-				continue
-			}
-			if index == 0 {
-				combined[key] = value
-				continue
-			}
-			var existing, extra []json.RawMessage
-			if json.Unmarshal(combined[key], &existing) == nil && json.Unmarshal(value, &extra) == nil {
-				existing = append(existing, extra...)
-				combined[key], _ = json.Marshal(existing)
-			}
-		}
-	}
-	encoded, err := json.Marshal(combined)
-	return json.RawMessage(encoded), err
-}
-
-func (c *Client) request(ctx context.Context, method, path string, query url.Values, payload []byte, accept string, retryAuth bool) ([]byte, error) {
+func (c *Client) requestWithAuthRetry(ctx context.Context, method, path string, query url.Values, payload []byte, accept string, retryAuth bool) ([]byte, error) {
 	token, err := c.requireToken(ctx)
 	if err != nil {
 		return nil, err
@@ -316,7 +242,7 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 		if _, err := c.refresh(ctx, token); err != nil {
 			return nil, err
 		}
-		return c.request(ctx, method, path, query, payload, accept, false)
+		return c.requestWithAuthRetry(ctx, method, path, query, payload, accept, false)
 	}
 	if status < 200 || status >= 300 {
 		return nil, decodeAPIError(status, body)

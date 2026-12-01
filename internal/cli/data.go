@@ -44,6 +44,7 @@ type dataRollupCommand struct {
 	End              string        `required:"" help:"Exclusive RFC3339 timestamp."`
 	Window           time.Duration `help:"Physical aggregation window." default:"1h"`
 	PageSize         int           `help:"Maximum rollups per page."`
+	PageToken        string        `help:"Continue from this page token."`
 	DataSourceFamily string        `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
 	AllPages         bool          `help:"Follow all next-page tokens."`
 }
@@ -54,6 +55,7 @@ type dataDailyRollupCommand struct {
 	End              string `required:"" help:"Exclusive civil date (YYYY-MM-DD)."`
 	WindowDays       int    `help:"Civil aggregation window in days." default:"1"`
 	PageSize         int    `help:"Maximum rollups per page."`
+	PageToken        string `help:"Continue from this page token."`
 	DataSourceFamily string `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
 	AllPages         bool   `help:"Follow all next-page tokens."`
 }
@@ -135,6 +137,7 @@ func (command *dataRollupCommand) Run(runtime *Runtime) error {
 	}
 	raw, err := client.Rollup(runtime.ctx, command.Type, googlehealth.RollupOptions{
 		Start: start, End: end, Window: command.Window, PageSize: command.PageSize,
+		PageToken:        command.PageToken,
 		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
 	})
 	if err != nil {
@@ -154,6 +157,7 @@ func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
 	}
 	raw, err := client.DailyRollup(runtime.ctx, command.Type, googlehealth.RollupOptions{
 		Start: start, End: end, WindowDays: command.WindowDays, PageSize: command.PageSize,
+		PageToken:        command.PageToken,
 		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
 	})
 	if err != nil {
