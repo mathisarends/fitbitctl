@@ -85,23 +85,17 @@ func (c *Client) GetDevice(ctx context.Context, id string) (json.RawMessage, err
 }
 
 func (c *Client) ListData(ctx context.Context, typeID, operation string, options ListOptions) (json.RawMessage, error) {
-	dataType, err := FindDataType(typeID)
+	if operation != "list" && operation != "reconcile" {
+		return nil, inputError("unsupported_operation", "invalid list operation %q", operation)
+	}
+	dataType, err := ValidateDataOperation(typeID, operation)
 	if err != nil {
 		return nil, err
 	}
-	if operation != "list" && operation != "reconcile" {
-		return nil, fmt.Errorf("invalid list operation %q", operation)
+	if err := options.Validate(dataType, operation); err != nil {
+		return nil, err
 	}
-	if !dataType.Supports(operation) {
-		return nil, fmt.Errorf("data type %q does not support %s", typeID, operation)
-	}
-	if options.PageSize < 0 || options.PageSize > 10000 {
-		return nil, errors.New("page size must be between 0 and 10000")
-	}
-	if (typeID == "exercise" || typeID == "sleep") && options.PageSize > 25 {
-		return nil, fmt.Errorf("page size for %s must not exceed 25", typeID)
-	}
-	path := "/v4/users/me/dataTypes/" + url.PathEscape(typeID) + "/dataPoints"
+	path := "/v4/users/me/dataTypes/" + url.PathEscape(dataType.ID) + "/dataPoints"
 	if operation == "reconcile" {
 		path += ":reconcile"
 	}
@@ -113,14 +107,14 @@ func (c *Client) ListData(ctx context.Context, typeID, operation string, options
 }
 
 func (c *Client) GetData(ctx context.Context, typeID, id string) (json.RawMessage, error) {
-	dataType, err := FindDataType(typeID)
+	dataType, err := ValidateDataOperation(typeID, "get")
 	if err != nil {
 		return nil, err
 	}
-	if !dataType.Supports("get") {
-		return nil, fmt.Errorf("data type %q does not support get", typeID)
+	if err := ValidateDataPointID(id); err != nil {
+		return nil, err
 	}
-	path := "/v4/users/me/dataTypes/" + url.PathEscape(typeID) + "/dataPoints/" + url.PathEscape(id)
+	path := "/v4/users/me/dataTypes/" + url.PathEscape(dataType.ID) + "/dataPoints/" + url.PathEscape(id)
 	return c.getJSON(ctx, path, nil)
 }
 
@@ -133,49 +127,27 @@ func (c *Client) DailyRollup(ctx context.Context, typeID string, options RollupO
 }
 
 func (c *Client) rollup(ctx context.Context, typeID, operation string, options RollupOptions) (json.RawMessage, error) {
-	dataType, err := FindDataType(typeID)
+	dataType, err := ValidateDataOperation(typeID, operation)
 	if err != nil {
 		return nil, err
 	}
-	if !dataType.Supports(operation) {
-		return nil, fmt.Errorf("data type %q does not support %s", typeID, operation)
+	if err := options.Validate(dataType, operation); err != nil {
+		return nil, err
 	}
-	start, end := options.Start, options.End
-	if operation == "daily-rollup" {
-		start, end = civilDay(start), civilDay(end)
-	}
-	if options.Start.IsZero() || options.End.IsZero() || !end.After(start) {
-		return nil, errors.New("rollup requires an end after start")
-	}
-	maxRange := 90 * 24 * time.Hour
-	if typeID == "calories-in-heart-rate-zone" || typeID == "heart-rate" || typeID == "active-minutes" || typeID == "total-calories" {
-		maxRange = 14 * 24 * time.Hour
-	}
-	if end.Sub(start) > maxRange {
-		return nil, fmt.Errorf("range for %s exceeds API maximum of %s", typeID, maxRange)
-	}
-	if options.PageSize < 0 || options.PageSize > 10000 {
-		return nil, errors.New("page size must be between 0 and 10000")
-	}
-	path := "/v4/users/me/dataTypes/" + url.PathEscape(typeID) + "/dataPoints:rollUp"
+	start, end := options.bounds(operation)
+	path := "/v4/users/me/dataTypes/" + url.PathEscape(dataType.ID) + "/dataPoints:rollUp"
 	body := map[string]any{"pageSize": options.PageSize}
 	if options.DataSourceFamily != "" {
 		body["dataSourceFamily"] = "users/me/dataSourceFamilies/" + options.DataSourceFamily
 	}
 	if operation == "rollup" {
-		if options.Window <= 0 {
-			return nil, errors.New("physical rollup window must be greater than zero")
-		}
 		body["range"] = map[string]string{"startTime": start.UTC().Format(time.RFC3339Nano), "endTime": end.UTC().Format(time.RFC3339Nano)}
 		body["windowSize"] = formatGoogleDuration(options.Window)
 	} else {
 		path = strings.TrimSuffix(path, ":rollUp") + ":dailyRollUp"
 		windowDays := options.WindowDays
 		if windowDays == 0 {
-			windowDays = 1
-		}
-		if windowDays < 1 {
-			return nil, errors.New("daily rollup window must be at least one day")
+			windowDays = dataType.OperationDetails[operation].MinWindowDays
 		}
 		body["range"] = map[string]any{"start": civilDate(start), "end": civilDate(end)}
 		body["windowSizeDays"] = windowDays
@@ -375,7 +347,7 @@ func (c *Client) requireToken(ctx context.Context) (*Token, error) {
 		return nil, fmt.Errorf("load OAuth token: %w", err)
 	}
 	if token == nil {
-		return nil, errors.New("not authenticated; run `fitbitctl auth login`")
+		return nil, ErrNotAuthenticated
 	}
 	if token.Expired(c.Now()) {
 		return c.refresh(ctx, token)
@@ -394,7 +366,7 @@ func (c *Client) refresh(ctx context.Context, stale *Token) (*Token, error) {
 		return current, nil
 	}
 	if stale.RefreshToken == "" {
-		return nil, errors.New("OAuth token cannot be refreshed; run `fitbitctl auth login`")
+		return nil, ErrNoRefreshToken
 	}
 	refreshed, err := c.OAuth.Refresh(ctx, stale.RefreshToken)
 	if err != nil {

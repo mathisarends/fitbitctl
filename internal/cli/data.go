@@ -84,9 +84,9 @@ func (command *dataReconcileCommand) Run(runtime *Runtime) error {
 }
 
 func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, flags listFlags) error {
-	dataType, err := googlehealth.FindDataType(typeID)
+	dataType, err := googlehealth.ValidateDataOperation(typeID, operation)
 	if err != nil {
-		return &commandError{Code: "unknown_data_type", Message: err.Error(), ExitCode: 2, Cause: err}
+		return err
 	}
 	if flags.Filter != "" && (flags.Start != "" || flags.End != "") {
 		return &commandError{Code: "usage", Message: "--filter is mutually exclusive with --start and --end", ExitCode: 2}
@@ -98,14 +98,18 @@ func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, f
 			return &commandError{Code: "invalid_filter", Message: err.Error(), ExitCode: 2, Cause: err}
 		}
 	}
+	options := googlehealth.ListOptions{
+		Filter: filter, PageSize: flags.PageSize, PageToken: flags.PageToken,
+		DataSourceFamily: dataSourceFamily, AllPages: flags.AllPages,
+	}
+	if err := options.Validate(dataType, operation); err != nil {
+		return err
+	}
 	client, err := runtime.client()
 	if err != nil {
 		return err
 	}
-	raw, err := client.ListData(runtime.ctx, dataType.ID, operation, googlehealth.ListOptions{
-		Filter: filter, PageSize: flags.PageSize, PageToken: flags.PageToken,
-		DataSourceFamily: dataSourceFamily, AllPages: flags.AllPages,
-	})
+	raw, err := client.ListData(runtime.ctx, dataType.ID, operation, options)
 	if err != nil {
 		return err
 	}
@@ -113,6 +117,12 @@ func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, f
 }
 
 func (command *dataGetCommand) Run(runtime *Runtime) error {
+	if _, err := googlehealth.ValidateDataOperation(command.Type, "get"); err != nil {
+		return err
+	}
+	if err := googlehealth.ValidateDataPointID(command.ID); err != nil {
+		return err
+	}
 	client, err := runtime.client()
 	if err != nil {
 		return err
@@ -125,18 +135,26 @@ func (command *dataGetCommand) Run(runtime *Runtime) error {
 }
 
 func (command *dataRollupCommand) Run(runtime *Runtime) error {
+	dataType, err := googlehealth.ValidateDataOperation(command.Type, "rollup")
+	if err != nil {
+		return err
+	}
 	start, end, err := parseRange(command.Start, command.End, time.RFC3339)
 	if err != nil {
 		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
+	}
+	options := googlehealth.RollupOptions{
+		Start: start, End: end, Window: command.Window, PageSize: command.PageSize,
+		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
+	}
+	if err := options.Validate(dataType, "rollup"); err != nil {
+		return err
 	}
 	client, err := runtime.client()
 	if err != nil {
 		return err
 	}
-	raw, err := client.Rollup(runtime.ctx, command.Type, googlehealth.RollupOptions{
-		Start: start, End: end, Window: command.Window, PageSize: command.PageSize,
-		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
-	})
+	raw, err := client.Rollup(runtime.ctx, command.Type, options)
 	if err != nil {
 		return err
 	}
@@ -144,18 +162,26 @@ func (command *dataRollupCommand) Run(runtime *Runtime) error {
 }
 
 func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
+	dataType, err := googlehealth.ValidateDataOperation(command.Type, "daily-rollup")
+	if err != nil {
+		return err
+	}
 	start, end, err := parseRange(command.Start, command.End, time.DateOnly)
 	if err != nil {
 		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
+	}
+	options := googlehealth.RollupOptions{
+		Start: start, End: end, WindowDays: command.WindowDays, PageSize: command.PageSize,
+		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
+	}
+	if err := options.Validate(dataType, "daily-rollup"); err != nil {
+		return err
 	}
 	client, err := runtime.client()
 	if err != nil {
 		return err
 	}
-	raw, err := client.DailyRollup(runtime.ctx, command.Type, googlehealth.RollupOptions{
-		Start: start, End: end, WindowDays: command.WindowDays, PageSize: command.PageSize,
-		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
-	})
+	raw, err := client.DailyRollup(runtime.ctx, command.Type, options)
 	if err != nil {
 		return err
 	}

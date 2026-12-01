@@ -110,7 +110,7 @@ func (command *authLoginCommand) Run(runtime *Runtime) error {
 	}
 	token, err := oauth.Exchange(runtime.ctx, code, session)
 	if err != nil {
-		return &commandError{Code: "token_exchange_failed", Message: err.Error(), ExitCode: 3, Cause: err}
+		return err
 	}
 	if token.RefreshToken == "" {
 		return &commandError{Code: "refresh_token_missing", Message: "Google did not return a refresh token", Hint: "Revoke the app grant and run login again with explicit consent.", ExitCode: 3}
@@ -171,7 +171,7 @@ func (*authRefreshCommand) Run(runtime *Runtime) error {
 	}
 	refreshed, err := oauth.Refresh(runtime.ctx, token.RefreshToken)
 	if err != nil {
-		return &commandError{Code: "refresh_failed", Message: err.Error(), ExitCode: 3, Cause: err}
+		return err
 	}
 	if err := store.Save(runtime.ctx, refreshed); err != nil {
 		return err
