@@ -94,8 +94,9 @@ data reconcile TYPE [same flags]
 | ECG | `electrocardiogram.interval.start_time` (start only) |
 
 Endpoint type IDs use kebab case (`heart-rate`); filter identifiers use snake
-case (`heart_rate`). Date-only physical values become UTC midnight. Use RFC3339
-with an offset to make timezone intent explicit.
+case (`heart_rate`). Date-only physical values become UTC midnight. RFC3339
+physical timestamps retain fractional seconds. Generated ranges require an end
+strictly after the start in the field's clock or calendar.
 
 `--filter` bypasses generated filters and accepts Google's raw AIP-160 syntax.
 It is mutually exclusive with `--start` and `--end`.

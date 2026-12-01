@@ -140,14 +140,18 @@ func (c *Client) rollup(ctx context.Context, typeID, operation string, options R
 	if !dataType.Supports(operation) {
 		return nil, fmt.Errorf("data type %q does not support %s", typeID, operation)
 	}
-	if options.Start.IsZero() || options.End.IsZero() || !options.End.After(options.Start) {
+	start, end := options.Start, options.End
+	if operation == "daily-rollup" {
+		start, end = civilDay(start), civilDay(end)
+	}
+	if options.Start.IsZero() || options.End.IsZero() || !end.After(start) {
 		return nil, errors.New("rollup requires an end after start")
 	}
 	maxRange := 90 * 24 * time.Hour
 	if typeID == "calories-in-heart-rate-zone" || typeID == "heart-rate" || typeID == "active-minutes" || typeID == "total-calories" {
 		maxRange = 14 * 24 * time.Hour
 	}
-	if options.End.Sub(options.Start) > maxRange {
+	if end.Sub(start) > maxRange {
 		return nil, fmt.Errorf("range for %s exceeds API maximum of %s", typeID, maxRange)
 	}
 	if options.PageSize < 0 || options.PageSize > 10000 {
@@ -162,7 +166,7 @@ func (c *Client) rollup(ctx context.Context, typeID, operation string, options R
 		if options.Window <= 0 {
 			return nil, errors.New("physical rollup window must be greater than zero")
 		}
-		body["range"] = map[string]string{"startTime": options.Start.UTC().Format(time.RFC3339), "endTime": options.End.UTC().Format(time.RFC3339)}
+		body["range"] = map[string]string{"startTime": start.UTC().Format(time.RFC3339Nano), "endTime": end.UTC().Format(time.RFC3339Nano)}
 		body["windowSize"] = formatGoogleDuration(options.Window)
 	} else {
 		path = strings.TrimSuffix(path, ":rollUp") + ":dailyRollUp"
@@ -173,7 +177,7 @@ func (c *Client) rollup(ctx context.Context, typeID, operation string, options R
 		if windowDays < 1 {
 			return nil, errors.New("daily rollup window must be at least one day")
 		}
-		body["range"] = map[string]any{"start": civilDate(options.Start), "end": civilDate(options.End)}
+		body["range"] = map[string]any{"start": civilDate(start), "end": civilDate(end)}
 		body["windowSizeDays"] = windowDays
 	}
 	return c.postPages(ctx, path, body, options.AllPages)
