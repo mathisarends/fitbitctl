@@ -16,6 +16,11 @@ document defines its stable process-level contract.
 
 Global flags can appear before or after subcommands.
 
+Command-line overrides take precedence over environment variables, which take
+precedence over dotenv values. With no `--env-file`, account commands read
+`.env` if it exists, and `data types` and `version` skip it. An explicit
+`--env-file` must point to a readable, valid file even if it is named `.env`.
+
 ## Authentication commands
 
 ### `auth url`

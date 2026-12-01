@@ -19,16 +19,20 @@ type Config struct {
 	TokenPath    string
 }
 
-// LoadConfig loads dotenv values without modifying the process environment.
-// Existing environment variables take precedence over values in the file.
+// LoadConfig loads the requested dotenv file. Environment variables take precedence.
 func LoadConfig(envFile string) (Config, error) {
-	values := map[string]string{}
-	if envFile != "" {
-		loaded, err := readDotenv(envFile)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return Config{}, fmt.Errorf("read dotenv file: %w", err)
-		}
-		values = loaded
+	return loadConfig(envFile, false)
+}
+
+// LoadDefaultConfig loads .env if it exists. Environment variables take precedence.
+func LoadDefaultConfig() (Config, error) {
+	return loadConfig(".env", true)
+}
+
+func loadConfig(envFile string, optional bool) (Config, error) {
+	values, err := readDotenv(envFile)
+	if err != nil && !(optional && errors.Is(err, os.ErrNotExist)) {
+		return Config{}, fmt.Errorf("read dotenv file: %w", err)
 	}
 	lookup := func(key string) string {
 		if value, ok := os.LookupEnv(key); ok {
@@ -87,7 +91,7 @@ func readDotenv(path string) (map[string]string, error) {
 	defer func() { _ = file.Close() }()
 	values := map[string]string{}
 	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
+	for lineNumber := 1; scanner.Scan(); lineNumber++ {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -95,11 +99,11 @@ func readDotenv(path string) (map[string]string, error) {
 		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			return nil, fmt.Errorf("invalid line %q", scanner.Text())
+			return nil, fmt.Errorf("%s:%d: expected KEY=VALUE", path, lineNumber)
 		}
 		key = strings.TrimSpace(key)
 		if key == "" {
-			return nil, fmt.Errorf("empty key in line %q", scanner.Text())
+			return nil, fmt.Errorf("%s:%d: empty key", path, lineNumber)
 		}
 		value = strings.TrimSpace(value)
 		if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
@@ -108,7 +112,7 @@ func readDotenv(path string) (map[string]string, error) {
 		values[key] = value
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("scan %s: %w", path, err)
 	}
 	return values, nil
 }
