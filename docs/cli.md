@@ -154,6 +154,11 @@ Human mode uses tables for catalogs and device lists, and pretty JSON where the
 Google API's union schema makes a fixed table misleading. JSON mode preserves
 Google's field names and number/string representation.
 
+With `--fields`, a known optional field is emitted as `null` when absent.
+For example, `data list steps --fields=dataPoints,nextPageToken` can use the
+same projection on the first, final, and empty pages. A misspelled field still
+produces an `invalid_fields` error.
+
 stdout never contains prompts, errors, or login URLs. stderr never contains
 successful command data. This separation is stable and safe for shell pipes.
 
