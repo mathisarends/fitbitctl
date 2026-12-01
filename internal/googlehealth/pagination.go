@@ -42,33 +42,46 @@ func (c *Client) collectPages(ctx context.Context, cursor string, allPages bool,
 
 	var pages []json.RawMessage
 	totalBytes := 0
+	err := walkPages(ctx, cursor, maxPaginationPages, fetch, func(page json.RawMessage) error {
+		totalBytes += len(page)
+		if totalBytes > maxPaginationBytes {
+			return fmt.Errorf("Google Health pagination exceeds %d MiB", maxPaginationBytes>>20)
+		}
+		pages = append(pages, page)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return mergePages(pages)
+}
+
+func walkPages(ctx context.Context, cursor string, pageLimit int, fetch func(context.Context, string) (json.RawMessage, error), visit func(json.RawMessage) error) error {
 	seen := map[string]bool{}
-	for range maxPaginationPages {
+	for count := 0; pageLimit == 0 || count < pageLimit; count++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		seen[cursor] = true
 		page, err := fetch(ctx, cursor)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		totalBytes += len(page)
-		if totalBytes > maxPaginationBytes {
-			return nil, fmt.Errorf("Google Health pagination exceeds %d MiB", maxPaginationBytes>>20)
-		}
-		pages = append(pages, page)
 		cursor, err = nextPageToken(page)
 		if err != nil {
-			return nil, err
+			return err
+		}
+		if err := visit(page); err != nil {
+			return err
 		}
 		if cursor == "" {
-			return mergePages(pages)
+			return nil
 		}
 		if seen[cursor] {
-			return nil, errors.New("Google Health API repeated a pagination cursor")
+			return errors.New("Google Health API repeated a pagination cursor")
 		}
 	}
-	return nil, fmt.Errorf("Google Health pagination exceeds %d pages", maxPaginationPages)
+	return fmt.Errorf("Google Health pagination exceeds %d pages", pageLimit)
 }
 
 func nextPageToken(page json.RawMessage) (string, error) {

@@ -140,10 +140,21 @@ fitbitctl device list
 fitbitctl exercise export-tcx EXERCISE_ID --output run.tcx
 ```
 
-The API supports all historical data recorded for the account, but each request
-is limited to a 14- or 90-day range depending on type and remains subject to rate
-limits. `--all-pages` follows page tokens; it does not split an oversized date
-range automatically.
+Google limits each physical and daily rollup range to 14 days for heart rate,
+active minutes, total calories, and calories in heart-rate zones, or 90 days for
+other supported rollup types. Raw lists and reconciliation use their own page
+limits. `--all-pages` follows cursors within the same request range.
+[Physical rollup reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/rollUp)
+· [Daily rollup reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/dailyRollUp)
+
+For longer histories, `data export` splits the range, follows each range's
+cursors, and saves each completed range as NDJSON. Repeat the command with
+`--resume` to continue an interrupted export.
+[Historical rollup exports](docs/cli.md#historical-rollup-exports)
+
+```sh
+fitbitctl data export daily-rollup heart-rate --start 2025-01-01 --end 2026-01-01 --output heart-rate-2025
+```
 
 ## Agent and scripting contract
 
