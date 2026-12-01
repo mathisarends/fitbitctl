@@ -88,7 +88,7 @@ OAuth scopes, and any page, range, or window limits per operation.
 
 ```text
 data list TYPE [--start VALUE] [--end VALUE] [--page-size N]
-               [--page-token TOKEN] [--all-pages]
+               [--page-token TOKEN] [--all-pages] [--data-source-family FAMILY]
 data reconcile TYPE [same flags]
 ```
 
@@ -111,8 +111,14 @@ strictly after the start in the field's clock or calendar.
 `--filter` bypasses generated filters and accepts Google's raw AIP-160 syntax.
 It is mutually exclusive with `--start` and `--end`.
 
-`data reconcile` additionally accepts `--data-source-family`. This can select
-only Google wearable records before reconciliation.
+`--data-source-family` selects which sources to read or reconcile. Raw lists
+omit the parameter by default. For `sleep`, `food`, and `food-measurement-unit`,
+raw lists reject any explicit family, including `all-sources`. Use
+`data reconcile sleep` to filter sleep by source.
+
+```sh
+fitbitctl data list steps --data-source-family google-wearables
+```
 
 Page size is capped at 10,000. The Google API caps exercise and sleep pages at
 25. Without `--all-pages`, `nextPageToken` is returned untouched.
@@ -139,11 +145,15 @@ same query arguments to resume. Use `--all-pages` to collect pages automatically
 Page traversal stops on a repeated token or at the 1,000-page or 256 MiB limit.
 Google Health requests and all-pages traversal each have a two-minute deadline.
 
-Both commands accept `--data-source-family`:
+Lists, reconciliation, and both rollups accept these values for
+`--data-source-family`. Reconciliation and both rollups default to `all-sources`.
 
-- `all-sources` (default): reconciled data from all sources
-- `google-wearables`: Fitbit and Pixel tracker/watch sources
-- `google-sources`: all Google first-party sources
+- `all-sources` includes all available sources.
+- `google-wearables` includes Fitbit tracker and Pixel Watch sources.
+- `google-sources` includes all Google first-party sources.
+- `self-sources` includes data written through the API by the current OAuth client.
+
+See the [Google Health filter guide](https://developers.google.com/health/filters#filter-by-data-source-family).
 
 The client enforces Google's current maximum range: 14 days for heart rate,
 active minutes, total calories, and calories in heart-rate zones; 90 days for

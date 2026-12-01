@@ -42,6 +42,9 @@ func TestDataListBuildsFilterAndKeepsStdoutClean(t *testing.T) {
 		if request.URL.Path != "/v4/users/me/dataTypes/steps/dataPoints" {
 			t.Errorf("path = %q", request.URL.Path)
 		}
+		if request.URL.Query().Has("dataSourceFamily") {
+			t.Errorf("unexpected source family in query %q", request.URL.RawQuery)
+		}
 		if request.URL.Query().Get("filter") != `steps.interval.start_time >= "2026-08-01T00:00:00Z" AND steps.interval.start_time < "2026-08-02T00:00:00Z"` {
 			t.Errorf("filter = %q", request.URL.Query().Get("filter"))
 		}

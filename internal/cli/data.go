@@ -24,13 +24,14 @@ type listFlags struct {
 }
 
 type dataListCommand struct {
-	Type string `arg:"" required:"" help:"Data type ID from data types."`
+	Type             string  `arg:"" required:"" help:"Data type ID from data types."`
+	DataSourceFamily *string `help:"Filter by source family (all-sources, google-wearables, google-sources, self-sources)." enum:"all-sources,google-wearables,google-sources,self-sources"`
 	listFlags
 }
 
 type dataReconcileCommand struct {
 	Type             string `arg:"" required:"" help:"Data type ID from data types."`
-	DataSourceFamily string `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
+	DataSourceFamily string `help:"Filter by source family (all-sources, google-wearables, google-sources, self-sources)." enum:"all-sources,google-wearables,google-sources,self-sources" default:"all-sources"`
 	listFlags
 }
 
@@ -46,7 +47,7 @@ type dataRollupCommand struct {
 	Window           time.Duration `help:"Physical aggregation window." default:"1h"`
 	PageSize         int           `help:"Maximum rollups per page."`
 	PageToken        string        `help:"Continue from this page token."`
-	DataSourceFamily string        `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
+	DataSourceFamily string        `help:"Filter by source family (all-sources, google-wearables, google-sources, self-sources)." enum:"all-sources,google-wearables,google-sources,self-sources" default:"all-sources"`
 	AllPages         bool          `help:"Follow all next-page tokens."`
 }
 
@@ -57,7 +58,7 @@ type dataDailyRollupCommand struct {
 	WindowDays       int    `help:"Civil aggregation window in days." default:"1"`
 	PageSize         int    `help:"Maximum rollups per page."`
 	PageToken        string `help:"Continue from this page token."`
-	DataSourceFamily string `help:"all-sources, google-wearables, or google-sources." enum:"all-sources,google-wearables,google-sources" default:"all-sources"`
+	DataSourceFamily string `help:"Filter by source family (all-sources, google-wearables, google-sources, self-sources)." enum:"all-sources,google-wearables,google-sources,self-sources" default:"all-sources"`
 	AllPages         bool   `help:"Follow all next-page tokens."`
 }
 
@@ -79,7 +80,11 @@ func (*dataTypesCommand) Run(runtime *Runtime) error {
 }
 
 func (command *dataListCommand) Run(runtime *Runtime) error {
-	return runDataList(runtime, command.Type, "list", "", command.listFlags)
+	family := ""
+	if command.DataSourceFamily != nil {
+		family = *command.DataSourceFamily
+	}
+	return runDataList(runtime, command.Type, "list", family, command.listFlags)
 }
 
 func (command *dataReconcileCommand) Run(runtime *Runtime) error {

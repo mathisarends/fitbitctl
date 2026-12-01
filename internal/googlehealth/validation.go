@@ -25,6 +25,12 @@ func ValidateDataPointID(id string) error {
 }
 
 func (options ListOptions) Validate(dataType DataType, operation string) error {
+	if operation == "list" && options.DataSourceFamily != "" {
+		switch dataType.ID {
+		case "sleep", "food", "food-measurement-unit":
+			return inputError("invalid_data_source_family", "data list %s does not support --data-source-family", dataType.ID)
+		}
+	}
 	return validatePageSize(options.PageSize, dataType.OperationDetails[operation].MaxPageSize)
 }
 
