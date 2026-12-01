@@ -32,7 +32,28 @@ type authStatusCommand struct {
 type authRefreshCommand struct{}
 type authLogoutCommand struct{}
 
+type authURLOutput struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Scopes    []string  `json:"scopes"`
+}
+
+type authLoginOutput struct {
+	Authenticated bool      `json:"authenticated"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+	Scopes        []string  `json:"scopes"`
+}
+
+type authRefreshOutput struct {
+	Refreshed bool      `json:"refreshed"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Scopes    []string  `json:"scopes"`
+}
+
 func (command *authURLCommand) Run(runtime *Runtime) error {
+	if err := runtime.validateOutputFields(authURLOutput{}); err != nil {
+		return err
+	}
 	if err := runtime.requireClientID(); err != nil {
 		return err
 	}
@@ -51,7 +72,7 @@ func (command *authURLCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return err
 	}
-	value := map[string]any{"url": authorizeURL, "expiresAt": session.CreatedAt.Add(15 * time.Minute), "scopes": scopes}
+	value := authURLOutput{URL: authorizeURL, ExpiresAt: session.CreatedAt.Add(15 * time.Minute), Scopes: scopes}
 	return runtime.output(value, func() error {
 		_, err := fmt.Fprintln(runtime.stdout, authorizeURL)
 		return err
@@ -59,6 +80,9 @@ func (command *authURLCommand) Run(runtime *Runtime) error {
 }
 
 func (command *authLoginCommand) Run(runtime *Runtime) error {
+	if err := runtime.validateOutputFields(authLoginOutput{}); err != nil {
+		return err
+	}
 	oauth, err := runtime.oauthClient()
 	if err != nil {
 		return err
@@ -119,7 +143,7 @@ func (command *authLoginCommand) Run(runtime *Runtime) error {
 		return fmt.Errorf("save OAuth token: %w", err)
 	}
 	_ = sessionStore.Delete(runtime.ctx)
-	value := map[string]any{"authenticated": true, "expiresAt": token.Expiry, "scopes": strings.Fields(token.Scope)}
+	value := authLoginOutput{Authenticated: true, ExpiresAt: token.Expiry, Scopes: strings.Fields(token.Scope)}
 	return runtime.output(value, func() error {
 		_, err := fmt.Fprintf(runtime.stdout, "Authenticated. Token expires at %s.\n", token.Expiry.Format(time.RFC3339))
 		return err
@@ -133,6 +157,10 @@ func (command *authStatusCommand) Run(runtime *Runtime) error {
 		return fmt.Errorf("load OAuth token: %w", err)
 	}
 	value := map[string]any{"authenticated": token != nil, "tokenPath": store.Path()}
+	optionalFields := []string{"expiresAt", "expired", "scopes", "hasRefreshToken"}
+	if command.ShowSecrets {
+		optionalFields = append(optionalFields, "accessToken", "refreshToken")
+	}
 	if token != nil {
 		value["expiresAt"] = token.Expiry
 		value["expired"] = token.Expired(time.Now())
@@ -153,10 +181,13 @@ func (command *authStatusCommand) Run(runtime *Runtime) error {
 			_, _ = fmt.Fprintf(runtime.stdout, "Access token: %s\nRefresh token value: %s\n", token.AccessToken, token.RefreshToken)
 		}
 		return err
-	})
+	}, optionalFields...)
 }
 
 func (*authRefreshCommand) Run(runtime *Runtime) error {
+	if err := runtime.validateOutputFields(authRefreshOutput{}); err != nil {
+		return err
+	}
 	oauth, err := runtime.oauthClient()
 	if err != nil {
 		return err
@@ -176,7 +207,7 @@ func (*authRefreshCommand) Run(runtime *Runtime) error {
 	if err := store.Save(runtime.ctx, refreshed); err != nil {
 		return err
 	}
-	value := map[string]any{"refreshed": true, "expiresAt": refreshed.Expiry, "scopes": strings.Fields(refreshed.Scope)}
+	value := authRefreshOutput{Refreshed: true, ExpiresAt: refreshed.Expiry, Scopes: strings.Fields(refreshed.Scope)}
 	return runtime.output(value, func() error {
 		_, err := fmt.Fprintf(runtime.stdout, "Token refreshed; expires at %s.\n", refreshed.Expiry.Format(time.RFC3339))
 		return err
@@ -184,11 +215,15 @@ func (*authRefreshCommand) Run(runtime *Runtime) error {
 }
 
 func (*authLogoutCommand) Run(runtime *Runtime) error {
+	value := map[string]any{"authenticated": false}
+	if err := runtime.validateOutputFields(value); err != nil {
+		return err
+	}
 	if err := googlehealth.NewFileTokenStore(runtime.config.TokenPath).Delete(runtime.ctx); err != nil {
 		return fmt.Errorf("delete OAuth token: %w", err)
 	}
 	_ = googlehealth.NewAuthSessionStore(runtime.config.TokenPath).Delete(runtime.ctx)
-	return runtime.output(map[string]any{"authenticated": false}, func() error {
+	return runtime.output(value, func() error {
 		_, err := fmt.Fprintln(runtime.stdout, "Local OAuth credentials deleted.")
 		return err
 	})

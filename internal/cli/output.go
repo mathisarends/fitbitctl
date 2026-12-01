@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-func (r *Runtime) output(value any, human func() error) error {
+func (r *Runtime) output(value any, human func() error, optionalFields ...string) error {
 	if !r.root.JSON && r.root.Fields == "" {
 		return human()
 	}
-	projected, err := project(value, r.root.Fields)
+	projected, err := r.projectOutput(value, optionalFields...)
 	if err != nil {
-		return &commandError{Code: "invalid_fields", Message: err.Error(), ExitCode: 2, Cause: err}
+		return err
 	}
 	encoder := json.NewEncoder(r.stdout)
 	encoder.SetEscapeHTML(false)
@@ -24,6 +24,22 @@ func (r *Runtime) output(value any, human func() error) error {
 		encoder.SetIndent("", "  ")
 	}
 	return encoder.Encode(projected)
+}
+
+func (r *Runtime) validateOutputFields(shape any) error {
+	if r.root.Fields == "" {
+		return nil
+	}
+	_, err := r.projectOutput(shape)
+	return err
+}
+
+func (r *Runtime) projectOutput(value any, optionalFields ...string) (any, error) {
+	projected, err := project(value, r.root.Fields, optionalFields...)
+	if err != nil {
+		return nil, &commandError{Code: "invalid_fields", Message: err.Error(), ExitCode: 2, Cause: err}
+	}
+	return projected, nil
 }
 
 func writePrettyJSON(writer io.Writer, raw json.RawMessage) error {
@@ -37,27 +53,28 @@ func writePrettyJSON(writer io.Writer, raw json.RawMessage) error {
 }
 
 func normalizeJSON(value any) (any, error) {
-	if raw, ok := value.(json.RawMessage); ok {
-		var decoded any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
+	encoded, ok := value.(json.RawMessage)
+	if !ok {
+		var err error
+		encoded, err = json.Marshal(value)
+		if err != nil {
 			return nil, err
 		}
-		return decoded, nil
+	} else if !json.Valid(encoded) {
+		return nil, errors.New("invalid JSON response")
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
 	var decoded any
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
+	if err := decoder.Decode(&decoded); err != nil {
 		return nil, err
 	}
 	return decoded, nil
 }
 
-func project(value any, fieldsCSV string) (any, error) {
+func project(value any, fieldsCSV string, optionalFields ...string) (any, error) {
 	normalized, err := normalizeJSON(value)
-	if err != nil || strings.TrimSpace(fieldsCSV) == "" {
+	if err != nil || fieldsCSV == "" {
 		return normalized, err
 	}
 	requested := splitCSV(fieldsCSV)
@@ -65,18 +82,24 @@ func project(value any, fieldsCSV string) (any, error) {
 		return nil, errors.New("--fields must contain at least one field")
 	}
 	projectMap := func(source map[string]any) (map[string]any, error) {
-		valid := make([]string, 0, len(source))
+		valid := make(map[string]bool, len(source)+len(optionalFields))
 		for key := range source {
-			valid = append(valid, key)
+			valid[key] = true
 		}
-		sort.Strings(valid)
+		for _, field := range optionalFields {
+			valid[field] = true
+		}
 		result := make(map[string]any, len(requested))
 		for _, field := range requested {
-			value, ok := source[field]
-			if !ok {
-				return nil, fmt.Errorf("unknown field %q (valid: %s)", field, strings.Join(valid, ", "))
+			if !valid[field] {
+				keys := make([]string, 0, len(valid))
+				for key := range valid {
+					keys = append(keys, key)
+				}
+				sort.Strings(keys)
+				return nil, fmt.Errorf("unknown field %q (valid: %s)", field, strings.Join(keys, ", "))
 			}
-			result[field] = value
+			result[field] = source[field]
 		}
 		return result, nil
 	}

@@ -51,7 +51,7 @@ func (command *deviceListCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return err
 	}
-	return runtime.output(raw, func() error { return writeDeviceTable(runtime, raw) })
+	return runtime.output(raw, func() error { return writeDeviceTable(runtime, raw) }, "pairedDevices", "nextPageToken")
 }
 
 func (command *deviceGetCommand) Run(runtime *Runtime) error {

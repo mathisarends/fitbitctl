@@ -109,7 +109,7 @@ func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, f
 	if err != nil {
 		return err
 	}
-	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) }, "dataPoints", "nextPageToken")
 }
 
 func (command *dataGetCommand) Run(runtime *Runtime) error {
@@ -140,7 +140,7 @@ func (command *dataRollupCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return err
 	}
-	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) }, "rollupDataPoints", "nextPageToken")
 }
 
 func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
@@ -159,7 +159,7 @@ func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return err
 	}
-	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) }, "rollupDataPoints", "nextPageToken")
 }
 
 func (command *exerciseExportTCXCommand) Run(runtime *Runtime) error {
