@@ -83,7 +83,7 @@ func TestExplicitAndAutomaticRefreshUseTheSameErrorClasses(t *testing.T) {
 				if mode == "explicit" {
 					args = append(args, "auth", "refresh")
 				} else {
-					args = append(args, "identity")
+					args = append(args, "account", "identity")
 				}
 				stdout, stderr, exit := runCLI(t, args...)
 				if exit != test.exit || stdout != "" || tokenCalls != 1 {

@@ -70,9 +70,7 @@ print the URL and exchange a returned code or callback URL.
 fitbitctl [--json] [--compact] [--fields=...] [--no-input] COMMAND
 
 auth url|login|status|refresh|logout
-identity
-profile
-settings
+account identity|profile|settings|irn-profile
 device list|get
 data types
 data list TYPE [--start ...] [--end ...] [--filter ...] [--page-size ...]

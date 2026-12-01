@@ -27,15 +27,12 @@ type commandTree struct {
 	RedirectURI  string `name:"redirect-uri" help:"Override FITBITCTL_REDIRECT_URI." hidden:""`
 	APIURL       string `name:"api-url" help:"Override the Google Health API base URL." hidden:""`
 
-	Auth       authCommand       `cmd:"" help:"Authorize and manage Google OAuth tokens."`
-	Identity   identityCommand   `cmd:"" help:"Get Google Health and legacy Fitbit user IDs."`
-	Profile    profileCommand    `cmd:"" help:"Get the user profile."`
-	Settings   settingsCommand   `cmd:"" help:"Get account and unit settings."`
-	IRNProfile irnProfileCommand `cmd:"" name:"irn-profile" help:"Get irregular-rhythm-notification enrollment."`
-	Device     deviceCommand     `cmd:"" help:"Inspect paired Fitbit and Pixel Watch devices."`
-	Data       dataCommand       `cmd:"" help:"Read any Google Health data type."`
-	Exercise   exerciseCommand   `cmd:"" help:"Export recorded exercises."`
-	Version    versionCommand    `cmd:"" help:"Print version information."`
+	Auth     authCommand     `cmd:"" help:"Authorize and manage Google OAuth tokens."`
+	Account  accountCommand  `cmd:"" help:"Inspect your Google Health account."`
+	Device   deviceCommand   `cmd:"" help:"Inspect paired Fitbit and Pixel Watch devices."`
+	Data     dataCommand     `cmd:"" help:"Read any Google Health data type."`
+	Exercise exerciseCommand `cmd:"" help:"Export recorded exercises."`
+	Version  versionCommand  `cmd:"" help:"Print version information."`
 }
 
 type authCommand struct {
@@ -44,6 +41,13 @@ type authCommand struct {
 	Status  authStatusCommand  `cmd:"" help:"Inspect the saved token without exposing secrets."`
 	Refresh authRefreshCommand `cmd:"" help:"Refresh and persist the saved token."`
 	Logout  authLogoutCommand  `cmd:"" help:"Delete local OAuth credentials."`
+}
+
+type accountCommand struct {
+	Identity   identityCommand   `cmd:"" help:"Get Google Health and legacy Fitbit user IDs."`
+	Profile    profileCommand    `cmd:"" help:"Get the user profile."`
+	Settings   settingsCommand   `cmd:"" help:"Get account and unit settings."`
+	IRNProfile irnProfileCommand `cmd:"" name:"irn-profile" help:"Get irregular-rhythm-notification enrollment."`
 }
 
 type deviceCommand struct {
