@@ -63,10 +63,52 @@ func TestDataListBuildsFilterAndKeepsStdoutClean(t *testing.T) {
 	}
 }
 
+func TestAccountCommandsUseCanonicalPaths(t *testing.T) {
+	help, stderr, code := runCLI(t, "account", "--help")
+	if code != 0 || stderr != "" {
+		t.Fatalf("help: code=%d stderr=%q", code, stderr)
+	}
+	requests := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		select {
+		case requests <- request.Method + " " + request.URL.Path:
+		default:
+			t.Error("unexpected extra request")
+		}
+		_, _ = io.WriteString(writer, `{"name":"test","keep":true}`)
+	}))
+	defer server.Close()
+	tokenPath := filepath.Join(t.TempDir(), "token.json")
+	if err := googlehealth.NewFileTokenStore(tokenPath).Save(t.Context(), &googlehealth.Token{AccessToken: "test", Expiry: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ command, endpoint string }{
+		{"identity", "identity"}, {"profile", "profile"}, {"settings", "settings"}, {"irn-profile", "irnProfile"},
+	} {
+		t.Run(test.command, func(t *testing.T) {
+			if !strings.Contains(help, test.command) {
+				t.Errorf("account help omits %s", test.command)
+			}
+			stdout, stderr, code := runCLI(t, "--json", test.command)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, `"code": "usage"`) {
+				t.Errorf("former path: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			stdout, stderr, code = runCLI(t, "--client-id=test", "--client-secret=test", "--api-url="+server.URL,
+				"--token-path="+tokenPath, "account", test.command, "--fields=keep", "--compact")
+			if code != 0 || stderr != "" || strings.TrimSpace(stdout) != `{"keep":true}` || len(requests) != 1 {
+				t.Fatalf("code=%d stdout=%q stderr=%q requests=%d", code, stdout, stderr, len(requests))
+			}
+			if request := <-requests; request != "GET /v4/users/me/"+test.endpoint {
+				t.Errorf("request = %q", request)
+			}
+		})
+	}
+}
+
 func TestJSONConfigurationError(t *testing.T) {
 	t.Setenv("FITBITCTL_CLIENT_ID", "")
 	t.Setenv("FITBITCTL_CLIENT_SECRET", "")
-	stdout, stderr, code := runCLI(t, "--json", "identity")
+	stdout, stderr, code := runCLI(t, "--json", "account", "identity")
 	if code != 2 || stdout != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}

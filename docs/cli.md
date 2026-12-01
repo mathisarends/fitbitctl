@@ -66,13 +66,16 @@ not revoke the grant in the Google Account.
 ## Resource commands
 
 ```text
-identity                 Google Health and legacy Fitbit user IDs
-profile                  user-entered profile information
-settings                 locale, timezone, units, and stride settings
-irn-profile              irregular-rhythm enrollment and sync status
+account identity         Google Health and legacy Fitbit user IDs
+account profile          user-entered profile information
+account settings         locale, timezone, units, and stride settings
+account irn-profile      irregular-rhythm enrollment and sync status
 device list              paired first-party watches and trackers
 device get ID            one paired device
 ```
+
+**Breaking change for scripts.** Insert `account` before each former root
+command (`identity`, `profile`, `settings`, and `irn-profile`).
 
 `device list` follows all pages by default. Use `--all-pages=false` to return
 one page, or `--page-token` to start at a specific page.

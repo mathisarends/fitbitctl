@@ -133,9 +133,9 @@ fitbitctl data daily-rollup heart-rate --start 2026-07-01 --end 2026-07-08 --dat
 Inspect account/device metadata and export a recorded workout:
 
 ```sh
-fitbitctl identity
-fitbitctl profile
-fitbitctl settings
+fitbitctl account identity
+fitbitctl account profile
+fitbitctl account settings
 fitbitctl device list
 fitbitctl exercise export-tcx EXERCISE_ID --output run.tcx
 ```
@@ -152,7 +152,7 @@ single-line output. `--fields` selects top-level response fields and implies JSO
 
 ```sh
 fitbitctl --json --compact data list steps --start 2026-07-01 --end 2026-07-02
-fitbitctl --fields=healthUserId,legacyUserId identity
+fitbitctl --fields=healthUserId,legacyUserId account identity
 fitbitctl --fields=id,operations --compact data types
 ```
 
