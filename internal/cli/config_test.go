@@ -32,11 +32,15 @@ func TestOfflineCommandsSkipDefaultEnvFile(t *testing.T) {
 	if err := os.WriteFile(".env", []byte("INVALID\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"data", "types"}, {"version"}} {
+	for _, args := range [][]string{{"data", "types"}, {"data", "describe", "steps"}, {"version"}} {
 		stdout, stderr, code := runCLI(t, args...)
 		if code != 0 || stdout == "" || stderr != "" {
 			t.Errorf("%v: code=%d stdout=%q stderr=%q", args, code, stdout, stderr)
 		}
+	}
+	stdout, stderr, code := runCLI(t, "--json", "data", "describe", "steps", "--env-file=.env")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, `"code": "invalid_config"`) {
+		t.Errorf("explicit file: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 

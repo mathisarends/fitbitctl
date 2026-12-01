@@ -14,6 +14,10 @@ import (
 
 type dataTypesCommand struct{}
 
+type dataDescribeCommand struct {
+	Type string `arg:"" required:"" help:"Data type ID from data types."`
+}
+
 type listFlags struct {
 	Start     string `help:"Inclusive start (YYYY-MM-DD or RFC3339)."`
 	End       string `help:"Exclusive end (YYYY-MM-DD or RFC3339)."`
@@ -73,6 +77,44 @@ func (*dataTypesCommand) Run(runtime *Runtime) error {
 		_, _ = fmt.Fprintln(writer, "TYPE\tKIND\tOPERATIONS\tSCOPE")
 		for _, dataType := range googlehealth.DataTypes {
 			_, _ = fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", dataType.ID, dataType.Kind, strings.Join(dataType.Operations, ","), scopeSuffix(dataType.Scope))
+		}
+		return writer.Flush()
+	})
+}
+
+func (command *dataDescribeCommand) Run(runtime *Runtime) error {
+	dataType, err := googlehealth.FindDataType(command.Type)
+	if err != nil {
+		return err
+	}
+	return runtime.output(dataType, func() error {
+		writer := tabwriter.NewWriter(runtime.stdout, 0, 4, 2, ' ', 0)
+		_, _ = fmt.Fprintf(writer, "Type\t%s\nKind\t%s\nFilter identifier\t%s\n\n", dataType.ID, dataType.Kind, dataType.FilterName)
+		_, _ = fmt.Fprintln(writer, "OPERATION\tCOMMAND\tREQUIRED SCOPES\tLIMITS")
+		for _, operation := range dataType.Operations {
+			detail := dataType.OperationDetails[operation]
+			scopes := make([]string, len(detail.RequiredScopes))
+			for index, scope := range detail.RequiredScopes {
+				scopes[index] = scopeSuffix(scope)
+			}
+			var limits []string
+			for _, limit := range []struct {
+				label string
+				value int
+			}{
+				{"max page size", detail.MaxPageSize},
+				{"max range days", detail.MaxRangeDays},
+				{"min window seconds", detail.MinWindowSeconds},
+				{"min window days", detail.MinWindowDays},
+			} {
+				if limit.value > 0 {
+					limits = append(limits, fmt.Sprintf("%s %d", limit.label, limit.value))
+				}
+			}
+			if len(limits) == 0 {
+				limits = append(limits, "-")
+			}
+			_, _ = fmt.Fprintf(writer, "%s\tfitbitctl %s\t%s\t%s\n", operation, detail.Command, strings.Join(scopes, ", "), strings.Join(limits, ", "))
 		}
 		return writer.Flush()
 	})

@@ -18,8 +18,9 @@ Global flags can appear before or after subcommands.
 
 Command-line overrides take precedence over environment variables, which take
 precedence over dotenv values. With no `--env-file`, account commands read
-`.env` if it exists, and `data types` and `version` skip it. An explicit
-`--env-file` must point to a readable, valid file even if it is named `.env`.
+`.env` if it exists. The offline commands `data types`, `data describe`, and
+`version` skip it. An explicit `--env-file` must point to a readable, valid file
+even if it is named `.env`.
 
 ## Authentication commands
 
@@ -83,6 +84,11 @@ one page, or `--page-token` to start at a specific page.
 scope, filter identifier, and set of supported read operations. `data types
 --json` also includes `operationDetails` with the CLI command path, required
 OAuth scopes, and any page, range, or window limits per operation.
+
+Use `fitbitctl data describe TYPE` to see these details for one type. Human
+output abbreviates the common Google Health scope prefix. With `--json`, the
+command returns one catalog object with full scope URLs. Both catalog commands
+work offline.
 
 ### Raw and reconciled lists
 
