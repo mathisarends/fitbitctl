@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -135,26 +136,14 @@ func (command *dataGetCommand) Run(runtime *Runtime) error {
 }
 
 func (command *dataRollupCommand) Run(runtime *Runtime) error {
-	dataType, err := googlehealth.ValidateDataOperation(command.Type, "rollup")
-	if err != nil {
-		return err
-	}
 	start, end, err := parseRange(command.Start, command.End, time.RFC3339)
 	if err != nil {
 		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
 	}
-	options := googlehealth.RollupOptions{
+	raw, err := runtime.rollup(command.Type, "rollup", googlehealth.RollupOptions{
 		Start: start, End: end, Window: command.Window, PageSize: command.PageSize,
 		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
-	}
-	if err := options.Validate(dataType, "rollup"); err != nil {
-		return err
-	}
-	client, err := runtime.client()
-	if err != nil {
-		return err
-	}
-	raw, err := client.Rollup(runtime.ctx, command.Type, options)
+	})
 	if err != nil {
 		return err
 	}
@@ -162,30 +151,36 @@ func (command *dataRollupCommand) Run(runtime *Runtime) error {
 }
 
 func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
-	dataType, err := googlehealth.ValidateDataOperation(command.Type, "daily-rollup")
-	if err != nil {
-		return err
-	}
 	start, end, err := parseRange(command.Start, command.End, time.DateOnly)
 	if err != nil {
 		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
 	}
-	options := googlehealth.RollupOptions{
+	raw, err := runtime.rollup(command.Type, "daily-rollup", googlehealth.RollupOptions{
 		Start: start, End: end, WindowDays: command.WindowDays, PageSize: command.PageSize,
 		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
-	}
-	if err := options.Validate(dataType, "daily-rollup"); err != nil {
-		return err
-	}
-	client, err := runtime.client()
-	if err != nil {
-		return err
-	}
-	raw, err := client.DailyRollup(runtime.ctx, command.Type, options)
+	})
 	if err != nil {
 		return err
 	}
 	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+}
+
+func (runtime *Runtime) rollup(typeID, operation string, options googlehealth.RollupOptions) (json.RawMessage, error) {
+	dataType, err := googlehealth.ValidateDataOperation(typeID, operation)
+	if err != nil {
+		return nil, err
+	}
+	if err := options.Validate(dataType, operation); err != nil {
+		return nil, err
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return nil, err
+	}
+	if operation == "daily-rollup" {
+		return client.DailyRollup(runtime.ctx, dataType.ID, options)
+	}
+	return client.Rollup(runtime.ctx, dataType.ID, options)
 }
 
 func (command *exerciseExportTCXCommand) Run(runtime *Runtime) error {
