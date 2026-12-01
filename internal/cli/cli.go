@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/alecthomas/kong"
@@ -99,11 +100,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return writeError(stderr, wantsJSON(args), &commandError{Code: "usage", Message: err.Error(), ExitCode: 2, Cause: err})
 	}
-	config, err := googlehealth.LoadConfig(root.EnvFile)
+	config, err := loadCommandConfig(parsed, &root)
 	if err != nil {
-		return writeError(stderr, root.JSON || root.Fields != "", &commandError{Code: "invalid_config", Message: err.Error(), ExitCode: 2, Cause: err})
-	}
-	if err := applyOverrides(&config, &root); err != nil {
 		return writeError(stderr, root.JSON || root.Fields != "", &commandError{Code: "invalid_config", Message: err.Error(), ExitCode: 2, Cause: err})
 	}
 	runtime := &Runtime{ctx: ctx, root: &root, config: config, stdin: stdin, stdout: stdout, stderr: stderr}
@@ -128,6 +126,28 @@ func parseArgs(parser *kong.Kong, args []string) (parsed *kong.Context, exitCode
 	}()
 	parsed, err = parser.Parse(args)
 	return parsed, exitCode, err
+}
+
+func loadCommandConfig(parsed *kong.Context, root *commandTree) (googlehealth.Config, error) {
+	explicitEnvFile := slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
+		return path.Flag != nil && path.Flag.Name == "env-file"
+	})
+	var config googlehealth.Config
+	var err error
+	if explicitEnvFile {
+		config, err = googlehealth.LoadConfig(root.EnvFile)
+	} else {
+		switch parsed.Command() {
+		case "data types", "version":
+			return config, nil
+		}
+		config, err = googlehealth.LoadDefaultConfig()
+	}
+	if err != nil {
+		return config, err
+	}
+	err = applyOverrides(&config, root)
+	return config, err
 }
 
 func applyOverrides(config *googlehealth.Config, root *commandTree) error {
