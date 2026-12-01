@@ -288,6 +288,18 @@ func (c *Client) requireToken(ctx context.Context) (*Token, error) {
 	return token, nil
 }
 
+// RefreshToken explicitly refreshes the saved credentials, even when unexpired.
+func (c *Client) RefreshToken(ctx context.Context) (*Token, error) {
+	token, err := c.Store.Load(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load OAuth token: %w", err)
+	}
+	if token == nil || token.RefreshToken == "" {
+		return nil, ErrNoRefreshToken
+	}
+	return c.refresh(ctx, token)
+}
+
 func (c *Client) refresh(ctx context.Context, stale *Token) (*Token, error) {
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
@@ -295,20 +307,35 @@ func (c *Client) refresh(ctx context.Context, stale *Token) (*Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	if current != nil && current.AccessToken != stale.AccessToken && !current.Expired(c.Now()) {
-		return current, nil
+	if !sameToken(current, stale) {
+		return c.tokenAfterChange(current, stale)
 	}
-	if stale.RefreshToken == "" {
-		return nil, ErrNoRefreshToken
-	}
-	refreshed, err := c.OAuth.Refresh(ctx, stale.RefreshToken)
+	refreshed, err := c.OAuth.Refresh(ctx, current)
 	if err != nil {
 		return nil, fmt.Errorf("refresh OAuth token: %w", err)
 	}
-	if err := c.Store.Save(ctx, refreshed); err != nil {
+	replaced, err := c.Store.Replace(ctx, current, refreshed)
+	if err != nil {
 		return nil, fmt.Errorf("save refreshed token: %w", err)
 	}
+	if !replaced {
+		current, err := c.Store.Load(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load OAuth token: %w", err)
+		}
+		return c.tokenAfterChange(current, stale)
+	}
 	return refreshed, nil
+}
+
+func (c *Client) tokenAfterChange(current, stale *Token) (*Token, error) {
+	if current == nil {
+		return nil, ErrNotAuthenticated
+	}
+	if current.RefreshToken != stale.RefreshToken || current.Expired(c.Now()) {
+		return nil, errors.New("saved OAuth credentials changed during refresh; retry with the current credentials")
+	}
+	return current, nil
 }
 
 func decodeAPIError(status int, body []byte) error {

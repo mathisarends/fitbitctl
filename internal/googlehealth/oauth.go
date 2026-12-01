@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	AuthorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth"
-	TokenEndpoint     = "https://oauth2.googleapis.com/token"
+	AuthorizeEndpoint   = "https://accounts.google.com/o/oauth2/v2/auth"
+	TokenEndpoint       = "https://oauth2.googleapis.com/token"
+	tokenRequestTimeout = 30 * time.Second
 )
 
 type HTTPDoer interface {
@@ -25,11 +26,12 @@ type HTTPDoer interface {
 }
 
 type OAuthClient struct {
-	ClientID     string
-	ClientSecret string
-	Doer         HTTPDoer
-	Now          func() time.Time
-	TokenURL     string
+	ClientID       string
+	ClientSecret   string
+	Doer           HTTPDoer
+	Now            func() time.Time
+	TokenURL       string
+	requestTimeout time.Duration
 }
 
 func NewOAuthClient(clientID, clientSecret string) *OAuthClient {
@@ -119,45 +121,52 @@ func (c *OAuthClient) Exchange(ctx context.Context, code string, session *AuthSe
 		"code":          {code},
 		"redirect_uri":  {session.RedirectURI},
 		"code_verifier": {session.Verifier},
-	})
+	}, "")
 	if err != nil {
 		return nil, &TokenRequestError{Operation: "exchange", Cause: err}
 	}
 	return token, nil
 }
 
-func (c *OAuthClient) Refresh(ctx context.Context, refreshToken string) (*Token, error) {
-	if refreshToken == "" {
-		return nil, errors.New("refresh token is empty")
+func (c *OAuthClient) Refresh(ctx context.Context, previous *Token) (*Token, error) {
+	if previous == nil || previous.RefreshToken == "" {
+		return nil, ErrNoRefreshToken
 	}
-	token, err := c.requestToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
+	token, err := c.requestToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {previous.RefreshToken}}, previous.Scope)
 	if err != nil {
 		return nil, &TokenRequestError{Operation: "refresh", Cause: err}
 	}
 	if token.RefreshToken == "" {
-		token.RefreshToken = refreshToken
+		token.RefreshToken = previous.RefreshToken
 	}
 	return token, nil
 }
 
-func (c *OAuthClient) requestToken(ctx context.Context, form url.Values) (*Token, error) {
-	if c.Doer == nil {
-		c.Doer = http.DefaultClient
+func (c *OAuthClient) requestToken(ctx context.Context, form url.Values, fallbackScope string) (*Token, error) {
+	timeout := c.requestTimeout
+	if timeout <= 0 {
+		timeout = tokenRequestTimeout
 	}
-	if c.Now == nil {
-		c.Now = time.Now
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	doer, now, endpoint := c.Doer, c.Now, c.TokenURL
+	if doer == nil {
+		doer = http.DefaultClient
 	}
-	if c.TokenURL == "" {
-		c.TokenURL = TokenEndpoint
+	if now == nil {
+		now = time.Now
+	}
+	if endpoint == "" {
+		endpoint = TokenEndpoint
 	}
 	form.Set("client_id", c.ClientID)
 	form.Set("client_secret", c.ClientSecret)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.TokenURL, strings.NewReader(form.Encode()))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response, err := c.Doer.Do(request)
+	response, err := doer.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("request OAuth token: %w", err)
 	}
@@ -185,11 +194,11 @@ func (c *OAuthClient) requestToken(ctx context.Context, form url.Values) (*Token
 		return nil, &OAuthEndpointError{StatusCode: response.StatusCode, Code: failure.Error, Message: message}
 	}
 	var result struct {
-		AccessToken  string `json:"access_token"`
-		TokenType    string `json:"token_type"`
-		RefreshToken string `json:"refresh_token"`
-		Scope        string `json:"scope"`
-		ExpiresIn    int64  `json:"expires_in"`
+		AccessToken  string  `json:"access_token"`
+		TokenType    string  `json:"token_type"`
+		RefreshToken string  `json:"refresh_token"`
+		Scope        *string `json:"scope"`
+		ExpiresIn    int64   `json:"expires_in"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("decode OAuth response: %w", err)
@@ -197,9 +206,13 @@ func (c *OAuthClient) requestToken(ctx context.Context, form url.Values) (*Token
 	if result.AccessToken == "" || result.ExpiresIn <= 0 {
 		return nil, errors.New("OAuth response is missing an access token or expiry")
 	}
+	scope := fallbackScope
+	if result.Scope != nil {
+		scope = *result.Scope
+	}
 	return &Token{
 		AccessToken: result.AccessToken, TokenType: result.TokenType,
-		RefreshToken: result.RefreshToken, Scope: result.Scope,
-		Expiry: c.Now().UTC().Add(time.Duration(result.ExpiresIn) * time.Second),
+		RefreshToken: result.RefreshToken, Scope: scope,
+		Expiry: now().UTC().Add(time.Duration(result.ExpiresIn) * time.Second),
 	}, nil
 }

@@ -188,23 +188,12 @@ func (*authRefreshCommand) Run(runtime *Runtime) error {
 	if err := runtime.validateOutputFields(authRefreshOutput{}); err != nil {
 		return err
 	}
-	oauth, err := runtime.oauthClient()
+	client, err := runtime.client()
 	if err != nil {
 		return err
 	}
-	store := googlehealth.NewFileTokenStore(runtime.config.TokenPath)
-	token, err := store.Load(runtime.ctx)
+	refreshed, err := client.RefreshToken(runtime.ctx)
 	if err != nil {
-		return err
-	}
-	if token == nil || token.RefreshToken == "" {
-		return &commandError{Code: "auth_required", Message: "no refresh token is available", Hint: "Run `fitbitctl auth login --open`.", ExitCode: 3}
-	}
-	refreshed, err := oauth.Refresh(runtime.ctx, token.RefreshToken)
-	if err != nil {
-		return err
-	}
-	if err := store.Save(runtime.ctx, refreshed); err != nil {
 		return err
 	}
 	value := authRefreshOutput{Refreshed: true, ExpiresAt: refreshed.Expiry, Scopes: strings.Fields(refreshed.Scope)}
@@ -222,7 +211,9 @@ func (*authLogoutCommand) Run(runtime *Runtime) error {
 	if err := googlehealth.NewFileTokenStore(runtime.config.TokenPath).Delete(runtime.ctx); err != nil {
 		return fmt.Errorf("delete OAuth token: %w", err)
 	}
-	_ = googlehealth.NewAuthSessionStore(runtime.config.TokenPath).Delete(runtime.ctx)
+	if err := googlehealth.NewAuthSessionStore(runtime.config.TokenPath).Delete(runtime.ctx); err != nil {
+		return fmt.Errorf("delete pending OAuth session: %w", err)
+	}
 	return runtime.output(value, func() error {
 		_, err := fmt.Fprintln(runtime.stdout, "Local OAuth credentials deleted.")
 		return err

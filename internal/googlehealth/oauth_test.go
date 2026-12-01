@@ -2,6 +2,7 @@ package googlehealth
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,7 +72,7 @@ func TestOAuthExchangeAndRefresh(t *testing.T) {
 	if token.AccessToken != "access" || token.RefreshToken != "refresh" || !token.Expiry.Equal(now.Add(time.Hour)) {
 		t.Fatalf("unexpected token: %+v", token)
 	}
-	refreshed, err := client.Refresh(context.Background(), token.RefreshToken)
+	refreshed, err := client.Refresh(context.Background(), token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +113,57 @@ func TestOAuthErrorDoesNotExposeWholeResponseRequirement(t *testing.T) {
 	defer server.Close()
 	client := NewOAuthClient("client", "secret")
 	client.TokenURL = server.URL
-	_, err := client.Refresh(context.Background(), "refresh")
+	_, err := client.Refresh(context.Background(), &Token{RefreshToken: "refresh"})
 	if err == nil || !strings.Contains(err.Error(), "expired code") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTokenEndpointDeadline(t *testing.T) {
+	for _, operation := range []string{"exchange", "refresh"} {
+		for _, mode := range []string{"request timeout", "caller deadline", "caller cancellation"} {
+			t.Run(operation+"/"+mode, func(t *testing.T) {
+				started := make(chan struct{})
+				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+					writer.WriteHeader(http.StatusOK)
+					writer.(http.Flusher).Flush()
+					close(started)
+					<-request.Context().Done()
+				}))
+				defer server.Close()
+				client := NewOAuthClient("client", "secret")
+				client.TokenURL = server.URL
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				want := context.DeadlineExceeded
+				switch mode {
+				case "request timeout":
+					client.requestTimeout = 100 * time.Millisecond
+				case "caller deadline":
+					var cancelEarlier context.CancelFunc
+					ctx, cancelEarlier = context.WithTimeout(ctx, 100*time.Millisecond)
+					defer cancelEarlier()
+				case "caller cancellation":
+					want = context.Canceled
+					go func() {
+						select {
+						case <-started:
+							cancel()
+						case <-ctx.Done():
+						}
+					}()
+				}
+				start := time.Now()
+				var err error
+				if operation == "exchange" {
+					_, err = client.Exchange(ctx, "code", &AuthSession{Verifier: "verifier"})
+				} else {
+					_, err = client.Refresh(ctx, &Token{RefreshToken: "refresh"})
+				}
+				if !errors.Is(err, want) || time.Since(start) > 3*time.Second {
+					t.Fatalf("got %v after %v, want %v", err, time.Since(start), want)
+				}
+			})
+		}
 	}
 }

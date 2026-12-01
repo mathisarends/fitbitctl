@@ -45,6 +45,9 @@ Without `--code`, starts the configured loopback listener and waits up to five
 minutes. `--open` launches the system browser. Without `--open`, copy the URL
 printed to stderr into a browser.
 
+`--timeout` sets the callback wait. The OAuth token exchange and refresh each
+have a separate 30-second request deadline.
+
 With `--code`, loads the pending session created by `auth url`, validates state
 when a full callback URL is supplied, exchanges the code with its PKCE verifier,
 and persists the token.
