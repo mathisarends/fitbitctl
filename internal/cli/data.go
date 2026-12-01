@@ -67,6 +67,14 @@ type exerciseExportTCXCommand struct {
 	PartialData bool   `help:"Return TCX even when GPS samples are unavailable."`
 }
 
+func (*exerciseExportTCXCommand) Help() string {
+	return `Find a recorded exercise and use the final segment of its data point name as the ID.
+To inspect the workout, run fitbitctl data get exercise ID.
+
+    fitbitctl data list exercise
+    fitbitctl exercise export-tcx ID --output activity.tcx`
+}
+
 func (*dataTypesCommand) Run(runtime *Runtime) error {
 	return runtime.output(googlehealth.DataTypes, func() error {
 		writer := tabwriter.NewWriter(runtime.stdout, 0, 4, 2, ' ', 0)
