@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const civilTimeLayout = "2006-01-02T15:04:05"
+
 // BuildTimeFilter creates the documented AIP-160 time filter for a data type.
 func BuildTimeFilter(dataType DataType, start, end string) (string, error) {
 	start = strings.TrimSpace(start)
@@ -23,88 +25,63 @@ func BuildTimeFilter(dataType DataType, start, end string) (string, error) {
 	if dataType.ID == "electrocardiogram" && end != "" {
 		return "", errors.New("electrocardiogram only supports a start-time filter")
 	}
-	if dataType.Kind == "daily" {
-		startDate, err := normalizeDate(start)
-		if err != nil {
-			return "", fmt.Errorf("invalid start date: %w", err)
-		}
-		parts := []string{fmt.Sprintf(`%s.date >= %q`, dataType.FilterName, startDate)}
-		if end != "" {
-			endDate, err := normalizeDate(end)
-			if err != nil {
-				return "", fmt.Errorf("invalid end date: %w", err)
-			}
-			parts = append(parts, fmt.Sprintf(`%s.date < %q`, dataType.FilterName, endDate))
-		}
-		return strings.Join(parts, " AND "), nil
-	}
-	if dataType.Kind == "session" && dataType.ID != "sleep" && dataType.ID != "electrocardiogram" {
-		startTime, err := normalizeCivilTime(start)
-		if err != nil {
-			return "", fmt.Errorf("invalid start time: %w", err)
-		}
-		field := dataType.FilterName + ".interval.civil_start_time"
-		parts := []string{fmt.Sprintf(`%s >= %q`, field, startTime)}
-		if end != "" {
-			endTime, err := normalizeCivilTime(end)
-			if err != nil {
-				return "", fmt.Errorf("invalid end time: %w", err)
-			}
-			parts = append(parts, fmt.Sprintf(`%s < %q`, field, endTime))
-		}
-		return strings.Join(parts, " AND "), nil
-	}
-	startTime, err := normalizeTimestamp(start)
+	field, layout := filterField(dataType)
+	startTime, startLiteral, err := normalizeFilterTime(start, layout)
 	if err != nil {
-		return "", fmt.Errorf("invalid start time: %w", err)
+		return "", fmt.Errorf("invalid start: %w", err)
 	}
-	field := dataType.FilterName + ".interval.start_time"
-	if dataType.Kind == "sample" {
-		field = dataType.FilterName + ".sample_time.physical_time"
+	filter := fmt.Sprintf(`%s >= %q`, field, startLiteral)
+	if end == "" {
+		return filter, nil
 	}
-	if dataType.ID == "sleep" {
-		field = "sleep.interval.end_time"
+	endTime, endLiteral, err := normalizeFilterTime(end, layout)
+	if err != nil {
+		return "", fmt.Errorf("invalid end: %w", err)
 	}
-	parts := []string{fmt.Sprintf(`%s >= %q`, field, startTime)}
-	if end != "" {
-		endTime, err := normalizeTimestamp(end)
-		if err != nil {
-			return "", fmt.Errorf("invalid end time: %w", err)
-		}
-		parts = append(parts, fmt.Sprintf(`%s < %q`, field, endTime))
+	if !endTime.After(startTime) {
+		return "", errors.New("end must be after start in the filter's time field")
 	}
-	return strings.Join(parts, " AND "), nil
+	return fmt.Sprintf(`%s AND %s < %q`, filter, field, endLiteral), nil
 }
 
-func normalizeCivilTime(value string) (string, error) {
-	if parsed, err := time.Parse(time.DateOnly, value); err == nil {
-		return parsed.Format(time.DateOnly), nil
+func filterField(dataType DataType) (field, layout string) {
+	switch {
+	case dataType.Kind == "daily":
+		return dataType.FilterName + ".date", time.DateOnly
+	case dataType.ID == "sleep":
+		return "sleep.interval.end_time", time.RFC3339Nano
+	case dataType.Kind == "session" && dataType.ID != "electrocardiogram":
+		return dataType.FilterName + ".interval.civil_start_time", civilTimeLayout
+	case dataType.Kind == "sample":
+		return dataType.FilterName + ".sample_time.physical_time", time.RFC3339Nano
+	default:
+		return dataType.FilterName + ".interval.start_time", time.RFC3339Nano
 	}
+}
+
+func normalizeFilterTime(value, layout string) (time.Time, string, error) {
 	parsed, err := time.Parse(time.RFC3339, value)
 	if err != nil {
-		return "", errors.New("expected YYYY-MM-DD or RFC3339")
+		parsed, err = time.Parse(time.DateOnly, value)
+		if err != nil {
+			return time.Time{}, "", errors.New("expected YYYY-MM-DD or RFC3339")
+		}
+		if layout == civilTimeLayout {
+			layout = time.DateOnly
+		}
 	}
-	return parsed.Format("2006-01-02T15:04:05"), nil
+	switch layout {
+	case time.DateOnly:
+		parsed = civilDay(parsed)
+	case civilTimeLayout:
+		// Compare wall times at the same precision as the transmitted filter.
+		parsed = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), parsed.Hour(), parsed.Minute(), parsed.Second(), 0, time.UTC)
+	default:
+		parsed = parsed.UTC()
+	}
+	return parsed, parsed.Format(layout), nil
 }
 
-func normalizeTimestamp(value string) (string, error) {
-	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
-		return parsed.UTC().Format(time.RFC3339), nil
-	}
-	parsed, err := time.Parse(time.DateOnly, value)
-	if err != nil {
-		return "", errors.New("expected YYYY-MM-DD or RFC3339")
-	}
-	return parsed.UTC().Format(time.RFC3339), nil
-}
-
-func normalizeDate(value string) (string, error) {
-	if parsed, err := time.Parse(time.DateOnly, value); err == nil {
-		return parsed.Format(time.DateOnly), nil
-	}
-	parsed, err := time.Parse(time.RFC3339, value)
-	if err != nil {
-		return "", errors.New("expected YYYY-MM-DD or RFC3339")
-	}
-	return parsed.Format(time.DateOnly), nil
+func civilDay(value time.Time) time.Time {
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }
