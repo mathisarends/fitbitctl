@@ -74,6 +74,9 @@ device list              paired first-party watches and trackers
 device get ID            one paired device
 ```
 
+`device list` follows all pages by default. Use `--all-pages=false` to return
+one page, or `--page-token` to start at a specific page.
+
 ## Data commands
 
 `data types` is the authoritative local catalog. Every type has a record kind,
@@ -127,6 +130,12 @@ fitbitctl data rollup steps \
 fitbitctl data daily-rollup steps \
   --start 2026-07-01 --end 2026-08-01 --window-days 1
 ```
+
+Data lists, reconciled lists, and both rollups return one page by default.
+When the API provides a `nextPageToken`, pass it to `--page-token` with the
+same query arguments to resume. Use `--all-pages` to collect pages automatically.
+Page traversal stops on a repeated token or at the 1,000-page or 256 MiB limit.
+Google Health requests and all-pages traversal each have a two-minute deadline.
 
 Both commands accept `--data-source-family`:
 
