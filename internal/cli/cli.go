@@ -63,6 +63,7 @@ type dataCommand struct {
 	Reconcile   dataReconcileCommand   `cmd:"" help:"List the reconciled stream."`
 	Rollup      dataRollupCommand      `cmd:"" help:"Aggregate over physical time windows."`
 	DailyRollup dataDailyRollupCommand `cmd:"" name:"daily-rollup" help:"Aggregate over civil-day windows."`
+	Export      dataExportCommand      `cmd:"" help:"Export historical rollups to resumable NDJSON files."`
 }
 
 type exerciseCommand struct {

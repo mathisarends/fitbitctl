@@ -189,11 +189,47 @@ Lists, reconciliation, and both rollups accept these values for
 
 See the [Google Health filter guide](https://developers.google.com/health/filters#filter-by-data-source-family).
 
-The client enforces Google's current maximum range: 14 days for heart rate,
-active minutes, total calories, and calories in heart-rate zones; 90 days for
-other types. Those same values are the maximum page sizes for daily rollups.
-Physical rollups accept up to 10,000 points per page and require a window of
-at least one second.
+The physical and daily rollup methods limit each aggregation range to 14 days
+for `heart-rate`, `active-minutes`, `total-calories`, and
+`calories-in-heart-rate-zone`, or 90 days for the other supported rollup types.
+Those same values cap the daily rollup page size. Physical rollups accept up to
+10,000 points per page and require a window of at least one second.
+[Physical rollup reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/rollUp)
+· [Daily rollup reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/dailyRollUp)
+
+Raw lists and reconciliation follow their endpoint-specific filter and page size
+rules. `--all-pages` follows cursors for a single list, reconciliation, or
+aggregation range. Use a historical rollup export to split an aggregation range
+that exceeds the rollup limit.
+[List reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/list)
+· [Reconcile reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/reconcile)
+
+### Historical rollup exports
+
+```sh
+fitbitctl data export daily-rollup heart-rate \
+  --start 2025-01-01 --end 2026-01-01 --output heart-rate-2025
+
+fitbitctl data export rollup steps \
+  --start 2025-01-01T00:00:00Z --end 2026-01-01T00:00:00Z --window 24h --output steps-2025
+```
+
+Each export takes an inclusive start and exclusive end. Daily exports use civil
+dates and `--window-days` (default 1). Physical exports use RFC3339 timestamps
+and `--window` (default `1h`). Both accept `--page-size` and
+`--data-source-family`. The exporter splits at whole aggregation windows so
+only the final bucket can be shortened by the requested end.
+
+Start with a new or empty output directory. The exporter follows every cursor
+for a range and writes one Google rollup data point per NDJSON line. It
+publishes each file only after the range has finished and the file has been
+synced. Read the numbered `*.ndjson` files in filename order.
+
+After an interruption, repeat the command with the same options and Google
+account and add `--resume`. The manifest identifies the export and the
+numbered files mark completed ranges. The exporter retries any incomplete range
+from its first page. With `--json`, stdout reports the output directory and the
+total number of completed ranges.
 
 ### Exercise TCX
 

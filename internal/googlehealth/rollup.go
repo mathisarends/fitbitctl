@@ -130,6 +130,27 @@ func (c *Client) DailyRollup(ctx context.Context, typeID string, options DailyRo
 	})
 }
 
+// WalkRollupPoints visits all points in a single rollup range, one page at a time.
+func WalkRollupPoints(ctx context.Context, fetch func(context.Context, string) (json.RawMessage, error), visit func(json.RawMessage) error) error {
+	return walkPages(ctx, "", 0, fetch, func(page json.RawMessage) error {
+		var response *struct {
+			RollupDataPoints []json.RawMessage `json:"rollupDataPoints"`
+		}
+		if err := json.Unmarshal(page, &response); err != nil {
+			return fmt.Errorf("decode rollup page: %w", err)
+		}
+		if response == nil {
+			return fmt.Errorf("decode rollup page: expected a JSON object")
+		}
+		for _, point := range response.RollupDataPoints {
+			if err := visit(point); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func formatGoogleDuration(duration time.Duration) string {
 	seconds := duration / time.Second
 	nanos := duration % time.Second
