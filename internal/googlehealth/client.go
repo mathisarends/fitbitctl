@@ -103,7 +103,7 @@ func (c *Client) ListData(ctx context.Context, typeID, operation string, options
 		path += ":reconcile"
 	}
 	query := listQuery(options)
-	if operation == "reconcile" && options.DataSourceFamily != "" {
+	if options.DataSourceFamily != "" {
 		query.Set("dataSourceFamily", "users/me/dataSourceFamilies/"+options.DataSourceFamily)
 	}
 	return c.getPages(ctx, path, query, options.AllPages)

@@ -14,6 +14,61 @@ import (
 	"github.com/mathisarends/fitbitctl/internal/googlehealth"
 )
 
+func TestDataListsPreserveSourceFamilyAcrossPages(t *testing.T) {
+	for _, test := range []struct {
+		operation, pathSuffix, family string
+	}{
+		{"list", "", "all-sources"},
+		{"list", "", "google-wearables"},
+		{"list", "", "google-sources"},
+		{"reconcile", ":reconcile", "self-sources"},
+	} {
+		t.Run(test.operation+"/"+test.family, func(t *testing.T) {
+			tokens := make(chan string, 2)
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				query := request.URL.Query()
+				if request.Method != http.MethodGet || request.URL.Path != "/v4/users/me/dataTypes/steps/dataPoints"+test.pathSuffix ||
+					query.Get("dataSourceFamily") != "users/me/dataSourceFamilies/"+test.family {
+					t.Errorf("unexpected request %s %s", request.Method, request.URL)
+				}
+				token := query.Get("pageToken")
+				select {
+				case tokens <- token:
+				default:
+					t.Error("unexpected extra page")
+				}
+				if token == "" {
+					_, _ = io.WriteString(writer, `{"nextPageToken":"last"}`)
+					return
+				}
+				_, _ = io.WriteString(writer, `{"dataPoints":[]}`)
+			}))
+			defer server.Close()
+			tokenPath := filepath.Join(t.TempDir(), "token.json")
+			if err := googlehealth.NewFileTokenStore(tokenPath).Save(t.Context(), &googlehealth.Token{AccessToken: "test", Expiry: time.Now().Add(time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			_, stderr, code := runCLI(t, "--client-id=test", "--client-secret=test", "--api-url="+server.URL, "--token-path="+tokenPath,
+				"data", test.operation, "steps", "--all-pages", "--data-source-family="+test.family)
+			if code != 0 || stderr != "" || len(tokens) != 2 {
+				t.Fatalf("code=%d stderr=%q pages=%d", code, stderr, len(tokens))
+			}
+			if first, last := <-tokens, <-tokens; first != "" || last != "last" {
+				t.Errorf("page tokens = %q, %q", first, last)
+			}
+		})
+	}
+}
+
+func TestRawDataListsRejectExplicitSourceFamilyForUnsupportedTypes(t *testing.T) {
+	for _, dataType := range []string{"sleep", "food", "food-measurement-unit"} {
+		stdout, stderr, code := runCLI(t, "--json", "data", "list", dataType, "--data-source-family=all-sources")
+		if code != 2 || stdout != "" || !strings.Contains(stderr, `"code": "invalid_data_source_family"`) {
+			t.Errorf("%s: code=%d stdout=%q stderr=%q", dataType, code, stdout, stderr)
+		}
+	}
+}
+
 func TestRollupsResumeWithOriginalQuery(t *testing.T) {
 	type observedRequest struct {
 		path, token string
@@ -54,7 +109,7 @@ func TestRollupsResumeWithOriginalQuery(t *testing.T) {
 	} {
 		t.Run(test.operation, func(t *testing.T) {
 			args := []string{"--json", "--compact", "--client-id=test", "--client-secret=test", "--api-url=" + server.URL, "--token-path=" + tokenPath,
-				"data", test.operation, "steps", "--page-size=7", "--page-token=resume", "--data-source-family=google-wearables"}
+				"data", test.operation, "steps", "--page-size=7", "--page-token=resume", "--data-source-family=self-sources"}
 			args = append(args, test.flags...)
 			stdout, stderr, code := runCLI(t, args...)
 			if code != 0 || stderr != "" || !strings.Contains(stdout, `"nextPageToken":"last"`) || len(requests) != 1 {
@@ -71,7 +126,7 @@ func TestRollupsResumeWithOriginalQuery(t *testing.T) {
 				!maps.EqualFunc(first.body, last.body, equalRawJSON) || !maps.EqualFunc(first.body, single.body, equalRawJSON) {
 				t.Errorf("unexpected requests or changed query: %+v, %+v, %+v", single, first, last)
 			}
-			if string(first.body["pageSize"]) != "7" || string(first.body["dataSourceFamily"]) != `"users/me/dataSourceFamilies/google-wearables"` ||
+			if string(first.body["pageSize"]) != "7" || string(first.body["dataSourceFamily"]) != `"users/me/dataSourceFamilies/self-sources"` ||
 				first.body["range"] == nil || first.body[test.windowField] == nil {
 				t.Errorf("missing query parameters: %s", first.body)
 			}
