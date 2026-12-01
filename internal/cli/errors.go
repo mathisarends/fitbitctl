@@ -54,6 +54,26 @@ func classifyError(err error) *commandError {
 	if errors.As(err, &commandErr) {
 		return commandErr
 	}
+	var inputErr *googlehealth.InputError
+	if errors.As(err, &inputErr) {
+		return &commandError{Code: inputErr.Code, Message: inputErr.Message, ExitCode: 2, Cause: err}
+	}
+	var tokenErr *googlehealth.TokenRequestError
+	if errors.As(err, &tokenErr) {
+		code := "token_exchange_failed"
+		if tokenErr.Operation == "refresh" {
+			code = "refresh_failed"
+		}
+		result := &commandError{Code: code, Message: err.Error(), ExitCode: 1, Cause: err}
+		var endpointErr *googlehealth.OAuthEndpointError
+		if errors.As(tokenErr, &endpointErr) {
+			result.Status = endpointErr.StatusCode
+			if endpointErr.CredentialsRejected() {
+				result.ExitCode = 3
+			}
+		}
+		return result
+	}
 	var apiErr *googlehealth.APIError
 	if errors.As(err, &apiErr) {
 		exitCode := 1
@@ -70,7 +90,7 @@ func classifyError(err error) *commandError {
 		return &commandError{Code: code, Message: apiErr.Message, Status: apiErr.StatusCode, ExitCode: exitCode, Cause: err}
 	}
 	message := err.Error()
-	if strings.Contains(message, "not authenticated") || strings.Contains(message, "OAuth token cannot be refreshed") || strings.Contains(message, "authorization rejected") {
+	if errors.Is(err, googlehealth.ErrNotAuthenticated) || errors.Is(err, googlehealth.ErrNoRefreshToken) {
 		return &commandError{Code: "auth_required", Message: message, Hint: "Run `fitbitctl auth login --open`.", ExitCode: 3, Cause: err}
 	}
 	return &commandError{Code: "runtime_error", Message: message, ExitCode: 1, Cause: err}

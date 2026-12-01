@@ -1,7 +1,6 @@
 package googlehealth
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 )
@@ -27,15 +26,60 @@ var DefaultReadScopes = []string{
 
 // DataType describes a Google Health v4 union member and its supported reads.
 type DataType struct {
-	ID         string   `json:"id"`
-	FilterName string   `json:"filterName"`
-	Kind       string   `json:"kind"`
-	Operations []string `json:"operations"`
-	Scope      string   `json:"scope"`
+	ID               string                   `json:"id"`
+	FilterName       string                   `json:"filterName"`
+	Kind             string                   `json:"kind"`
+	Operations       []string                 `json:"operations"`
+	Scope            string                   `json:"scope"`
+	OperationDetails map[string]DataOperation `json:"operationDetails"`
+}
+
+type DataOperation struct {
+	Command          string   `json:"command"`
+	RequiredScopes   []string `json:"requiredScopes"`
+	MaxPageSize      int      `json:"maxPageSize,omitempty"`
+	MaxRangeDays     int      `json:"maxRangeDays,omitempty"`
+	MinWindowSeconds int      `json:"minWindowSeconds,omitempty"`
+	MinWindowDays    int      `json:"minWindowDays,omitempty"`
 }
 
 func dataType(id, kind, scope string, operations ...string) DataType {
-	return DataType{ID: id, FilterName: strings.ReplaceAll(id, "-", "_"), Kind: kind, Operations: operations, Scope: scope}
+	details := make(map[string]DataOperation, len(operations))
+	for _, operation := range operations {
+		details[operation] = dataOperation(id, scope, operation)
+	}
+	return DataType{
+		ID: id, FilterName: strings.ReplaceAll(id, "-", "_"), Kind: kind,
+		Operations: operations, Scope: scope, OperationDetails: details,
+	}
+}
+
+func dataOperation(id, scope, operation string) DataOperation {
+	detail := DataOperation{Command: "data " + operation, RequiredScopes: []string{scope}}
+	switch operation {
+	case "list", "reconcile":
+		detail.MaxPageSize = 10000
+		if id == "exercise" || id == "sleep" {
+			detail.MaxPageSize = 25
+		}
+	case "rollup", "daily-rollup":
+		detail.MaxRangeDays = 90
+		switch id {
+		case "calories-in-heart-rate-zone", "heart-rate", "active-minutes", "total-calories":
+			detail.MaxRangeDays = 14
+		}
+		if operation == "rollup" {
+			detail.MaxPageSize = 10000
+			detail.MinWindowSeconds = 1
+		} else {
+			detail.MaxPageSize = detail.MaxRangeDays
+			detail.MinWindowDays = 1
+		}
+	case "export-tcx":
+		detail.Command = "exercise export-tcx"
+		detail.RequiredScopes = append(detail.RequiredScopes, ScopeLocation)
+	}
+	return detail
 }
 
 // DataTypes is pinned to Google Health discovery revision 20260729.
@@ -94,7 +138,7 @@ func FindDataType(id string) (DataType, error) {
 		valid[index] = item.ID
 	}
 	sort.Strings(valid)
-	return DataType{}, fmt.Errorf("unknown data type %q (valid: %s)", id, strings.Join(valid, ", "))
+	return DataType{}, inputError("unknown_data_type", "unknown data type %q (valid: %s)", id, strings.Join(valid, ", "))
 }
 
 func (d DataType) Supports(operation string) bool {

@@ -114,12 +114,16 @@ func (c *OAuthClient) Exchange(ctx context.Context, code string, session *AuthSe
 	if session == nil {
 		return nil, errors.New("auth session is required")
 	}
-	return c.requestToken(ctx, url.Values{
+	token, err := c.requestToken(ctx, url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
 		"redirect_uri":  {session.RedirectURI},
 		"code_verifier": {session.Verifier},
 	})
+	if err != nil {
+		return nil, &TokenRequestError{Operation: "exchange", Cause: err}
+	}
+	return token, nil
 }
 
 func (c *OAuthClient) Refresh(ctx context.Context, refreshToken string) (*Token, error) {
@@ -128,7 +132,7 @@ func (c *OAuthClient) Refresh(ctx context.Context, refreshToken string) (*Token,
 	}
 	token, err := c.requestToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
 	if err != nil {
-		return nil, err
+		return nil, &TokenRequestError{Operation: "refresh", Cause: err}
 	}
 	if token.RefreshToken == "" {
 		token.RefreshToken = refreshToken
@@ -175,7 +179,10 @@ func (c *OAuthClient) requestToken(ctx context.Context, form url.Values) (*Token
 		if message == "" {
 			message = strings.TrimSpace(string(body))
 		}
-		return nil, fmt.Errorf("OAuth token endpoint returned %d: %s", response.StatusCode, message)
+		if message == "" {
+			message = http.StatusText(response.StatusCode)
+		}
+		return nil, &OAuthEndpointError{StatusCode: response.StatusCode, Code: failure.Error, Message: message}
 	}
 	var result struct {
 		AccessToken  string `json:"access_token"`

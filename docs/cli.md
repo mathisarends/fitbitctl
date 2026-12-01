@@ -80,7 +80,9 @@ one page, or `--page-token` to start at a specific page.
 ## Data commands
 
 `data types` is the authoritative local catalog. Every type has a record kind,
-required scope, filter identifier, and set of supported read operations.
+scope, filter identifier, and set of supported read operations. `data types
+--json` also includes `operationDetails` with the CLI command path, required
+OAuth scopes, and any page, range, or window limits per operation.
 
 ### Raw and reconciled lists
 
@@ -145,7 +147,9 @@ Both commands accept `--data-source-family`:
 
 The client enforces Google's current maximum range: 14 days for heart rate,
 active minutes, total calories, and calories in heart-rate zones; 90 days for
-other types.
+other types. Those same values are the maximum page sizes for daily rollups.
+Physical rollups accept up to 10,000 points per page and require a window of
+at least one second.
 
 ### Exercise TCX
 
@@ -198,3 +202,9 @@ JSON errors are written to stderr:
 Google's API status string is lowercased for API error codes. CLI-generated
 codes such as `missing_config`, `invalid_filter`, and `auth_required` remain
 stable identifiers.
+
+Local data validation reports codes such as `unknown_data_type`,
+`unsupported_operation`, `invalid_page_size`, `invalid_range`, and
+`invalid_window` before using OAuth credentials. Explicit and automatic token
+refresh use `refresh_failed` for token endpoint failures. Rejected credentials
+exit with 3. Transport and upstream failures exit with 1.
