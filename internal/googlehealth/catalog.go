@@ -82,14 +82,14 @@ func dataOperation(id, scope, operation string) DataOperation {
 	return detail
 }
 
-// DataTypes is pinned to Google Health discovery revision 20260729.
+// DataTypes describes supported reads using the v4 discovery revision 20260729
+// as a baseline and Google's documentation for operation support.
 var DataTypes = []DataType{
 	dataType("active-energy-burned", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
 	dataType("active-minutes", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
 	dataType("active-zone-minutes", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
 	dataType("activity-level", "interval", ScopeActivity, "list", "reconcile"),
 	dataType("altitude", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("basal-energy-burned", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
 	dataType("blood-glucose", "sample", ScopeHealth, "list", "get", "reconcile", "rollup", "daily-rollup"),
 	dataType("body-fat", "sample", ScopeHealth, "list", "get", "reconcile", "rollup", "daily-rollup"),
 	dataType("calories-in-heart-rate-zone", "interval", ScopeActivity, "rollup", "daily-rollup"),

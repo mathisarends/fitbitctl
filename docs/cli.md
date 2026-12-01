@@ -123,6 +123,25 @@ Page size is capped at 10,000. The Google API caps exercise and sleep pages at
 `get` operation. The ID can be copied from the final segment of a data point's
 `name` field.
 
+### Basal energy
+
+Google's [calories and energy guide](https://developers.google.com/health/data-types/calories#calculate-non-sedentary-calories-burned)
+excludes `basal-energy-burned` as a queryable type. The CLI omits it from the
+catalog. This comparison used the published v4 contract on 2026-12-01 and
+[v4 discovery revision 20261123](https://health.googleapis.com/$discovery/rest?version=v4).
+
+| Read | Status | Endpoint evidence |
+| --- | --- | --- |
+| List | Documented as unavailable | The [list reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/list) points to `DataPoint`, which still contains `basalEnergyBurned`. |
+| Reconcile | Documented as unavailable | The [reconcile reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/reconcile) includes `basalEnergyBurned` in the response schema. |
+| Physical rollup | Documented as unavailable | The [rollup reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/rollUp) has no basal energy result. |
+| Daily rollup | Documented as unavailable | The [daily rollup reference](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/dailyRollUp) has no basal energy result. |
+
+These are documentation findings. The live endpoint responses remain unverified.
+To repeat the comparison, record the current v4 discovery `revision`, compare
+the four response schemas and the [data-type operations table](https://developers.google.com/health/data-types),
+and check the calories guide for an updated support statement.
+
 ### Rollups
 
 ```sh
