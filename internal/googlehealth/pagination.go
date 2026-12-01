@@ -32,7 +32,7 @@ func (c *Client) postPages(ctx context.Context, path string, body map[string]any
 		if err != nil {
 			return nil, err
 		}
-		return c.request(ctx, http.MethodPost, path, nil, encoded, "application/json")
+		return c.requestJSON(ctx, http.MethodPost, path, nil, encoded)
 	})
 }
 

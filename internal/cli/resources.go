@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"text/tabwriter"
@@ -24,19 +25,24 @@ type deviceGetCommand struct {
 }
 
 func (*identityCommand) Run(runtime *Runtime) error {
-	return runRaw(runtime, func(client *googlehealth.Client) (json.RawMessage, error) { return client.Identity(runtime.ctx) })
+	return runResource(runtime, (*googlehealth.Client).Identity, "name", "legacyUserId", "healthUserId")
 }
 
 func (*profileCommand) Run(runtime *Runtime) error {
-	return runRaw(runtime, func(client *googlehealth.Client) (json.RawMessage, error) { return client.Profile(runtime.ctx) })
+	return runResource(runtime, (*googlehealth.Client).Profile,
+		"name", "age", "membershipStartDate", "userConfiguredWalkingStrideLengthMm", "userConfiguredRunningStrideLengthMm",
+		"autoWalkingStrideLengthMm", "autoRunningStrideLengthMm")
 }
 
 func (*settingsCommand) Run(runtime *Runtime) error {
-	return runRaw(runtime, func(client *googlehealth.Client) (json.RawMessage, error) { return client.Settings(runtime.ctx) })
+	return runResource(runtime, (*googlehealth.Client).Settings,
+		"name", "timeZone", "utcOffset", "languageLocale", "foodLanguageCode", "distanceUnit", "glucoseUnit",
+		"heightUnit", "swimUnit", "temperatureUnit", "waterUnit", "weightUnit", "autoStrideEnabled",
+		"strideLengthWalkingType", "strideLengthRunningType")
 }
 
 func (*irnProfileCommand) Run(runtime *Runtime) error {
-	return runRaw(runtime, func(client *googlehealth.Client) (json.RawMessage, error) { return client.IRNProfile(runtime.ctx) })
+	return runResource(runtime, (*googlehealth.Client).IRNProfile, "name", "onboardingStatus", "enrollmentStatus", "updateTime")
 }
 
 func (command *deviceListCommand) Run(runtime *Runtime) error {
@@ -55,27 +61,21 @@ func (command *deviceListCommand) Run(runtime *Runtime) error {
 }
 
 func (command *deviceGetCommand) Run(runtime *Runtime) error {
-	client, err := runtime.client()
-	if err != nil {
-		return err
-	}
-	raw, err := client.GetDevice(runtime.ctx, command.ID)
-	if err != nil {
-		return err
-	}
-	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+	return runResource(runtime, func(client *googlehealth.Client, ctx context.Context) (json.RawMessage, error) {
+		return client.GetDevice(ctx, command.ID)
+	}, "name", "deviceType", "batteryStatus", "batteryLevel", "lastSyncTime", "deviceVersion", "displayName", "macAddress", "features")
 }
 
-func runRaw(runtime *Runtime, call func(*googlehealth.Client) (json.RawMessage, error)) error {
+func runResource(runtime *Runtime, call func(*googlehealth.Client, context.Context) (json.RawMessage, error), fields ...string) error {
 	client, err := runtime.client()
 	if err != nil {
 		return err
 	}
-	raw, err := call(client)
+	raw, err := call(client, runtime.ctx)
 	if err != nil {
 		return err
 	}
-	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) }, fields...)
 }
 
 func writeDeviceTable(runtime *Runtime, raw json.RawMessage) error {
