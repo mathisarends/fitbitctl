@@ -166,7 +166,12 @@ at least one second.
 
 ### Exercise TCX
 
+List recorded exercises with `fitbitctl data list exercise`. Use the final
+segment of the selected data point's `name` as `ID`. To inspect the workout
+before exporting it, run `fitbitctl data get exercise ID`.
+
 ```sh
+fitbitctl data list exercise
 fitbitctl exercise export-tcx ID --output activity.tcx
 ```
 
