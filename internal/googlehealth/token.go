@@ -132,9 +132,6 @@ func writePrivateJSON(ctx context.Context, path string, value any) (err error) {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create credential directory: %w", err)
 	}
-	if err := os.Chmod(directory, 0o700); err != nil {
-		return fmt.Errorf("secure credential directory: %w", err)
-	}
 	temporary, err := os.CreateTemp(directory, ".fitbitctl-*")
 	if err != nil {
 		return fmt.Errorf("create temporary credential file: %w", err)
