@@ -217,6 +217,8 @@ Google API's union schema makes a fixed table misleading. JSON mode preserves
 Google's field names and number/string representation.
 
 With `--fields`, a known optional field is emitted as `null` when absent.
+For example, `device get ID --fields=batteryLevel` returns a null battery level
+if Google omits that field.
 For example, `data list steps --fields=dataPoints,nextPageToken` can use the
 same projection on the first, final, and empty pages. A misspelled field still
 produces an `invalid_fields` error.

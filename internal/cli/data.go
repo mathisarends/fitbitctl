@@ -189,7 +189,13 @@ func (command *dataGetCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return err
 	}
-	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) })
+	// Google uses the lower camel-case data type ID for its union member.
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(command.Type)), "-")
+	for index := 1; index < len(parts); index++ {
+		part := parts[index]
+		parts[index] = strings.ToUpper(part[:1]) + part[1:]
+	}
+	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) }, "name", "dataSource", strings.Join(parts, ""))
 }
 
 func (command *dataRollupCommand) Run(runtime *Runtime) error {

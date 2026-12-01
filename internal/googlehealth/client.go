@@ -182,7 +182,11 @@ func listQuery(options ListOptions) url.Values {
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values) (json.RawMessage, error) {
-	body, err := c.request(ctx, http.MethodGet, path, query, nil, "application/json")
+	return c.requestJSON(ctx, http.MethodGet, path, query, nil)
+}
+
+func (c *Client) requestJSON(ctx context.Context, method, path string, query url.Values, payload []byte) (json.RawMessage, error) {
+	body, err := c.request(ctx, method, path, query, payload, "application/json")
 	if err != nil {
 		return nil, err
 	}
