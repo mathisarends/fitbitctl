@@ -73,6 +73,7 @@ auth url|login|status|refresh|logout
 account identity|profile|settings|irn-profile
 device list|get
 data types
+data describe TYPE
 data list TYPE [--start ...] [--end ...] [--filter ...] [--page-size ...]
                     [--page-token ...] [--all-pages]
 data get TYPE ID

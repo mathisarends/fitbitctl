@@ -57,6 +57,7 @@ type deviceCommand struct {
 
 type dataCommand struct {
 	Types       dataTypesCommand       `cmd:"" help:"List supported data types and operations."`
+	Describe    dataDescribeCommand    `cmd:"" help:"Show the operations, scopes, and limits for one data type."`
 	List        dataListCommand        `cmd:"" help:"List raw data points."`
 	Get         dataGetCommand         `cmd:"" help:"Get an identifiable data point."`
 	Reconcile   dataReconcileCommand   `cmd:"" help:"List the reconciled stream."`
@@ -142,7 +143,7 @@ func loadCommandConfig(parsed *kong.Context, root *commandTree) (googlehealth.Co
 		config, err = googlehealth.LoadConfig(root.EnvFile)
 	} else {
 		switch parsed.Command() {
-		case "data types", "version":
+		case "data types", "data describe <type>", "version":
 			return config, nil
 		}
 		config, err = googlehealth.LoadDefaultConfig()
