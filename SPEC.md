@@ -85,9 +85,9 @@ exercise export-tcx ID [--output FILE] [--partial-data]
 version
 ```
 
-`TYPE` accepts every data type documented by Google Health API. `data types`
-prints the locally versioned catalog, record shape, supported operations, and
-required read scope. `--filter` is an escape hatch for the API's AIP-160 filter
+`TYPE` selects an ID from the CLI's read catalog. `data types` prints the
+locally versioned catalog, record shape, supported operations, and required
+read scope. `--filter` is an escape hatch for the API's AIP-160 filter
 syntax. `--start` and `--end` build the correct physical-time, civil-time, daily,
 ECG, or sleep filter for the selected type. An end without a start is invalid.
 
@@ -109,17 +109,37 @@ and `sleep`, which are capped at 25 by the API.
 Exit codes: `0` success, `1` runtime/API failure, `2` usage/configuration,
 `3` authentication required or rejected, `4` not found.
 
-## API coverage
+## Stable v4 read coverage
 
-The first release covers all read endpoints useful to a personal Pixel Watch
-export: identity, profile, settings, paired devices, generic data-point list/get,
-reconciled streams, physical and daily rollups, and exercise TCX download.
-Webhook administration and all write/delete endpoints are out of scope because
-they require deployment infrastructure or mutation privileges.
+The CLI targets personal exports from stable Google Health API v4. The
+following endpoint comparison was checked on 2026-12-01.
+[Google Health REST reference](https://developers.google.com/health/reference/rest)
 
-The catalog includes all data types available on 2026-08-01. Actual availability
-depends on device capabilities, account permissions, geography, subscription,
-and whether the watch has synced through the mobile app.
+| Area | Supported v4 reads |
+| --- | --- |
+| Account | Identity, profile, settings, and irregular-rhythm enrollment (`getIdentity`, `getProfile`, `getSettings`, `getIrnProfile`) |
+| Paired devices | List paired watches and trackers or get one device (`list`, `get`) |
+| Data points | Raw and reconciled lists and lookup by ID for supported types (`list`, `reconcile`, `get`) |
+| Aggregation | Physical and civil-day rollups for supported types (`rollUp`, `dailyRollUp`) |
+| Exercise | TCX download (`exportExerciseTcx`) |
+
+The personal export scope excludes:
+
+- Account updates (`updateProfile` and `updateSettings`).
+- Data point mutations (`create`, `patch`, and `batchDelete`).
+- Project webhook administration. Both `projects.subscribers` and
+  `projects.subscribers.subscriptions` are outside the CLI, including their
+  `list` methods.
+
+Google documents `menstrual-period`, `moods`, `ovulation-test`, and `symptoms`
+under write-only OAuth scopes, outside the CLI's read catalog. The
+`skin-temperature-sensors` read belongs to Google's `v4beta` preview.
+[Google Health data types](https://developers.google.com/health/data-types) and
+[Google Health release notes](https://developers.google.com/health/release-notes)
+
+`data types` lists the reads supported by the installed version. Data
+availability depends on device capabilities, account permissions, geography,
+subscription, and mobile app sync.
 
 ## Quality bar
 

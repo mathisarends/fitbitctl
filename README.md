@@ -17,7 +17,7 @@ the supported interface is the `fitbitctl` command.
 - Google OAuth 2.0 authorization-code flow with PKCE, state, and automatic refresh
 - Browser/loopback login for humans and a two-step headless flow for agents
 - Private JSON token storage with atomic replacement
-- Lossless access to every documented data-point union type
+- Lossless JSON for supported Google Health data points
 - Raw and reconciled streams, physical and civil-day rollups, and exercise TCX
 - Paired Pixel Watch/Fitbit device, identity, profile, and settings inspection
 - Retries for rate limits and transient server failures

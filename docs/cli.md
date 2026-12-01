@@ -3,6 +3,8 @@
 `fitbitctl` is designed for terminals, scripts, and autonomous agents. This
 document defines its stable process-level contract.
 
+See the specification for [stable v4 read coverage](../SPEC.md#stable-v4-read-coverage).
+
 ## Global flags
 
 | Flag | Meaning |
