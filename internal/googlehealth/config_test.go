@@ -42,7 +42,7 @@ func TestReadDotenvRejectsMalformedLine(t *testing.T) {
 
 func TestCatalogIsUniqueAndOperationsAreKnown(t *testing.T) {
 	seen := map[string]bool{}
-	known := map[string]bool{"list": true, "get": true, "reconcile": true, "rollup": true, "daily-rollup": true, "export-tcx": true}
+	known := map[Operation]bool{OpList: true, OpGet: true, OpReconcile: true, OpRollup: true, OpDailyRollup: true, OpExportTCX: true}
 	for _, item := range DataTypes {
 		if seen[item.ID] {
 			t.Fatalf("duplicate data type %q", item.ID)

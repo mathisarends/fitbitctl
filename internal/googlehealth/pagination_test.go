@@ -74,7 +74,7 @@ func TestPaginationDetectsCyclesIncludingInitialCursor(t *testing.T) {
 				_, err = client.ListData(t.Context(), "steps", "list", ListOptions{AllPages: true, PageToken: "initial"})
 			} else {
 				start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-				options := RollupOptions{Start: start, End: start.Add(time.Hour), Window: time.Minute, AllPages: true, PageToken: "initial"}
+				options := PhysicalRollupOptions{Start: start, End: start.Add(time.Hour), Window: time.Minute, AllPages: true, PageToken: "initial"}
 				_, err = client.Rollup(t.Context(), "steps", options)
 			}
 			if err == nil || !strings.Contains(err.Error(), "repeated a pagination cursor") || calls.Load() != 2 {

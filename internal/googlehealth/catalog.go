@@ -24,29 +24,67 @@ var DefaultReadScopes = []string{
 	ScopeNutrition, ScopeProfile, ScopeSettings, ScopeSleep,
 }
 
+type Operation string
+
+const (
+	OpList        Operation = "list"
+	OpGet         Operation = "get"
+	OpReconcile   Operation = "reconcile"
+	OpRollup      Operation = "rollup"
+	OpDailyRollup Operation = "daily-rollup"
+	OpExportTCX   Operation = "export-tcx"
+)
+
+type RecordKind string
+
+const (
+	KindInterval RecordKind = "interval"
+	KindSample   RecordKind = "sample"
+	KindDaily    RecordKind = "daily"
+	KindSession  RecordKind = "session"
+	KindFood     RecordKind = "food"
+)
+
+type SourceFamily string
+
+const (
+	AllSources      SourceFamily = "all-sources"
+	GoogleWearables SourceFamily = "google-wearables"
+	GoogleSources   SourceFamily = "google-sources"
+	SelfSources     SourceFamily = "self-sources"
+)
+
+func (family SourceFamily) resourceName() string {
+	if family == "" {
+		return ""
+	}
+	return "users/me/dataSourceFamilies/" + string(family)
+}
+
 // DataType describes a Google Health v4 union member and its supported reads.
 type DataType struct {
-	ID               string                   `json:"id"`
-	FilterName       string                   `json:"filterName"`
-	Kind             string                   `json:"kind"`
-	Operations       []string                 `json:"operations"`
-	Scope            string                   `json:"scope"`
-	OperationDetails map[string]DataOperation `json:"operationDetails"`
+	ID               string                      `json:"id"`
+	FilterName       string                      `json:"filterName"`
+	Kind             RecordKind                  `json:"kind"`
+	Operations       []Operation                 `json:"operations"`
+	Scope            string                      `json:"scope"`
+	OperationDetails map[Operation]DataOperation `json:"operationDetails"`
 }
 
 type DataOperation struct {
-	Command          string   `json:"command"`
-	RequiredScopes   []string `json:"requiredScopes"`
-	MaxPageSize      int      `json:"maxPageSize,omitempty"`
-	MaxRangeDays     int      `json:"maxRangeDays,omitempty"`
-	MinWindowSeconds int      `json:"minWindowSeconds,omitempty"`
-	MinWindowDays    int      `json:"minWindowDays,omitempty"`
+	Command                  string   `json:"command"`
+	RequiredScopes           []string `json:"requiredScopes"`
+	MaxPageSize              int      `json:"maxPageSize,omitempty"`
+	MaxRangeDays             int      `json:"maxRangeDays,omitempty"`
+	MinWindowSeconds         int      `json:"minWindowSeconds,omitempty"`
+	MinWindowDays            int      `json:"minWindowDays,omitempty"`
+	SupportsDataSourceFamily bool     `json:"supportsDataSourceFamily"`
 }
 
-func dataType(id, kind, scope string, operations ...string) DataType {
-	details := make(map[string]DataOperation, len(operations))
+func dataType(id string, kind RecordKind, scope string, operations ...Operation) DataType {
+	details := make(map[Operation]DataOperation, len(operations))
 	for _, operation := range operations {
-		details[operation] = dataOperation(id, scope, operation)
+		details[operation] = dataOperation(id, kind, scope, operation)
 	}
 	return DataType{
 		ID: id, FilterName: strings.ReplaceAll(id, "-", "_"), Kind: kind,
@@ -54,28 +92,30 @@ func dataType(id, kind, scope string, operations ...string) DataType {
 	}
 }
 
-func dataOperation(id, scope, operation string) DataOperation {
-	detail := DataOperation{Command: "data " + operation, RequiredScopes: []string{scope}}
+func dataOperation(id string, kind RecordKind, scope string, operation Operation) DataOperation {
+	detail := DataOperation{Command: "data " + string(operation), RequiredScopes: []string{scope}}
 	switch operation {
-	case "list", "reconcile":
+	case OpList, OpReconcile:
 		detail.MaxPageSize = 10000
+		detail.SupportsDataSourceFamily = operation == OpReconcile || (id != "sleep" && kind != KindFood)
 		if id == "exercise" || id == "sleep" {
 			detail.MaxPageSize = 25
 		}
-	case "rollup", "daily-rollup":
+	case OpRollup, OpDailyRollup:
 		detail.MaxRangeDays = 90
+		detail.SupportsDataSourceFamily = true
 		switch id {
 		case "calories-in-heart-rate-zone", "heart-rate", "active-minutes", "total-calories":
 			detail.MaxRangeDays = 14
 		}
-		if operation == "rollup" {
+		if operation == OpRollup {
 			detail.MaxPageSize = 10000
 			detail.MinWindowSeconds = 1
 		} else {
 			detail.MaxPageSize = detail.MaxRangeDays
 			detail.MinWindowDays = 1
 		}
-	case "export-tcx":
+	case OpExportTCX:
 		detail.Command = "exercise export-tcx"
 		detail.RequiredScopes = append(detail.RequiredScopes, ScopeLocation)
 	}
@@ -85,45 +125,45 @@ func dataOperation(id, scope, operation string) DataOperation {
 // DataTypes describes supported reads using the v4 discovery revision 20260729
 // as a baseline and Google's documentation for operation support.
 var DataTypes = []DataType{
-	dataType("active-energy-burned", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("active-minutes", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("active-zone-minutes", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("activity-level", "interval", ScopeActivity, "list", "reconcile"),
-	dataType("altitude", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("blood-glucose", "sample", ScopeHealth, "list", "get", "reconcile", "rollup", "daily-rollup"),
-	dataType("body-fat", "sample", ScopeHealth, "list", "get", "reconcile", "rollup", "daily-rollup"),
-	dataType("calories-in-heart-rate-zone", "interval", ScopeActivity, "rollup", "daily-rollup"),
-	dataType("core-body-temperature", "sample", ScopeHealth, "list", "get", "reconcile", "rollup", "daily-rollup"),
-	dataType("daily-heart-rate-variability", "daily", ScopeHealth, "list", "reconcile"),
-	dataType("daily-heart-rate-zones", "daily", ScopeHealth, "list", "reconcile"),
-	dataType("daily-oxygen-saturation", "daily", ScopeHealth, "list", "reconcile"),
-	dataType("daily-respiratory-rate", "daily", ScopeHealth, "list", "reconcile"),
-	dataType("daily-resting-heart-rate", "daily", ScopeHealth, "list", "reconcile"),
-	dataType("daily-sleep-temperature-derivations", "daily", ScopeHealth, "list", "reconcile"),
-	dataType("daily-vo2-max", "daily", ScopeActivity, "list", "reconcile"),
-	dataType("distance", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("electrocardiogram", "session", ScopeECG, "list"),
-	dataType("exercise", "session", ScopeActivity, "list", "get", "reconcile", "export-tcx"),
-	dataType("floors", "interval", ScopeActivity, "reconcile", "rollup", "daily-rollup"),
-	dataType("food", "food", ScopeNutrition, "list", "get"),
-	dataType("food-measurement-unit", "food", ScopeNutrition, "list", "get"),
-	dataType("heart-rate", "sample", ScopeHealth, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("heart-rate-variability", "sample", ScopeHealth, "list", "reconcile"),
-	dataType("height", "sample", ScopeHealth, "list", "get", "reconcile"),
-	dataType("hydration-log", "session", ScopeNutrition, "list", "get", "reconcile", "rollup", "daily-rollup"),
-	dataType("irregular-rhythm-notification", "session", ScopeIRN, "list"),
-	dataType("nutrition-log", "session", ScopeNutrition, "list", "get", "reconcile", "rollup", "daily-rollup"),
-	dataType("oxygen-saturation", "sample", ScopeHealth, "list", "reconcile"),
-	dataType("respiratory-rate-sleep-summary", "sample", ScopeHealth, "list", "reconcile"),
-	dataType("run-vo2-max", "sample", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("sedentary-period", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("sleep", "session", ScopeSleep, "list", "get", "reconcile"),
-	dataType("steps", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("swim-lengths-data", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("time-in-heart-rate-zone", "interval", ScopeActivity, "list", "reconcile", "rollup", "daily-rollup"),
-	dataType("total-calories", "interval", ScopeActivity, "rollup", "daily-rollup"),
-	dataType("vo2-max", "sample", ScopeActivity, "list", "reconcile"),
-	dataType("weight", "sample", ScopeHealth, "list", "get", "reconcile", "rollup", "daily-rollup"),
+	dataType("active-energy-burned", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("active-minutes", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("active-zone-minutes", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("activity-level", KindInterval, ScopeActivity, OpList, OpReconcile),
+	dataType("altitude", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("blood-glucose", KindSample, ScopeHealth, OpList, OpGet, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("body-fat", KindSample, ScopeHealth, OpList, OpGet, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("calories-in-heart-rate-zone", KindInterval, ScopeActivity, OpRollup, OpDailyRollup),
+	dataType("core-body-temperature", KindSample, ScopeHealth, OpList, OpGet, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("daily-heart-rate-variability", KindDaily, ScopeHealth, OpList, OpReconcile),
+	dataType("daily-heart-rate-zones", KindDaily, ScopeHealth, OpList, OpReconcile),
+	dataType("daily-oxygen-saturation", KindDaily, ScopeHealth, OpList, OpReconcile),
+	dataType("daily-respiratory-rate", KindDaily, ScopeHealth, OpList, OpReconcile),
+	dataType("daily-resting-heart-rate", KindDaily, ScopeHealth, OpList, OpReconcile),
+	dataType("daily-sleep-temperature-derivations", KindDaily, ScopeHealth, OpList, OpReconcile),
+	dataType("daily-vo2-max", KindDaily, ScopeActivity, OpList, OpReconcile),
+	dataType("distance", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("electrocardiogram", KindSession, ScopeECG, OpList),
+	dataType("exercise", KindSession, ScopeActivity, OpList, OpGet, OpReconcile, OpExportTCX),
+	dataType("floors", KindInterval, ScopeActivity, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("food", KindFood, ScopeNutrition, OpList, OpGet),
+	dataType("food-measurement-unit", KindFood, ScopeNutrition, OpList, OpGet),
+	dataType("heart-rate", KindSample, ScopeHealth, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("heart-rate-variability", KindSample, ScopeHealth, OpList, OpReconcile),
+	dataType("height", KindSample, ScopeHealth, OpList, OpGet, OpReconcile),
+	dataType("hydration-log", KindSession, ScopeNutrition, OpList, OpGet, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("irregular-rhythm-notification", KindSession, ScopeIRN, OpList),
+	dataType("nutrition-log", KindSession, ScopeNutrition, OpList, OpGet, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("oxygen-saturation", KindSample, ScopeHealth, OpList, OpReconcile),
+	dataType("respiratory-rate-sleep-summary", KindSample, ScopeHealth, OpList, OpReconcile),
+	dataType("run-vo2-max", KindSample, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("sedentary-period", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("sleep", KindSession, ScopeSleep, OpList, OpGet, OpReconcile),
+	dataType("steps", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("swim-lengths-data", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("time-in-heart-rate-zone", KindInterval, ScopeActivity, OpList, OpReconcile, OpRollup, OpDailyRollup),
+	dataType("total-calories", KindInterval, ScopeActivity, OpRollup, OpDailyRollup),
+	dataType("vo2-max", KindSample, ScopeActivity, OpList, OpReconcile),
+	dataType("weight", KindSample, ScopeHealth, OpList, OpGet, OpReconcile, OpRollup, OpDailyRollup),
 }
 
 func FindDataType(id string) (DataType, error) {
@@ -141,11 +181,7 @@ func FindDataType(id string) (DataType, error) {
 	return DataType{}, inputError("unknown_data_type", "unknown data type %q (valid: %s)", id, strings.Join(valid, ", "))
 }
 
-func (d DataType) Supports(operation string) bool {
-	for _, supported := range d.Operations {
-		if supported == operation {
-			return true
-		}
-	}
-	return false
+func (d DataType) Supports(operation Operation) bool {
+	_, supported := d.OperationDetails[operation]
+	return supported
 }

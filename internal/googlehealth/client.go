@@ -47,18 +47,7 @@ type ListOptions struct {
 	Filter           string
 	PageSize         int
 	PageToken        string
-	DataSourceFamily string
-	AllPages         bool
-}
-
-type RollupOptions struct {
-	Start            time.Time
-	End              time.Time
-	Window           time.Duration
-	WindowDays       int
-	PageSize         int
-	PageToken        string
-	DataSourceFamily string
+	DataSourceFamily SourceFamily
 	AllPages         bool
 }
 
@@ -87,8 +76,8 @@ func (c *Client) GetDevice(ctx context.Context, id string) (json.RawMessage, err
 	return c.getJSON(ctx, "/v4/users/me/pairedDevices/"+url.PathEscape(id), nil)
 }
 
-func (c *Client) ListData(ctx context.Context, typeID, operation string, options ListOptions) (json.RawMessage, error) {
-	if operation != "list" && operation != "reconcile" {
+func (c *Client) ListData(ctx context.Context, typeID string, operation Operation, options ListOptions) (json.RawMessage, error) {
+	if operation != OpList && operation != OpReconcile {
 		return nil, inputError("unsupported_operation", "invalid list operation %q", operation)
 	}
 	dataType, err := ValidateDataOperation(typeID, operation)
@@ -99,18 +88,18 @@ func (c *Client) ListData(ctx context.Context, typeID, operation string, options
 		return nil, err
 	}
 	path := "/v4/users/me/dataTypes/" + url.PathEscape(dataType.ID) + "/dataPoints"
-	if operation == "reconcile" {
+	if operation == OpReconcile {
 		path += ":reconcile"
 	}
 	query := listQuery(options)
 	if options.DataSourceFamily != "" {
-		query.Set("dataSourceFamily", "users/me/dataSourceFamilies/"+options.DataSourceFamily)
+		query.Set("dataSourceFamily", options.DataSourceFamily.resourceName())
 	}
 	return c.getPages(ctx, path, query, options.AllPages)
 }
 
 func (c *Client) GetData(ctx context.Context, typeID, id string) (json.RawMessage, error) {
-	dataType, err := ValidateDataOperation(typeID, "get")
+	dataType, err := ValidateDataOperation(typeID, OpGet)
 	if err != nil {
 		return nil, err
 	}
@@ -119,43 +108,6 @@ func (c *Client) GetData(ctx context.Context, typeID, id string) (json.RawMessag
 	}
 	path := "/v4/users/me/dataTypes/" + url.PathEscape(dataType.ID) + "/dataPoints/" + url.PathEscape(id)
 	return c.getJSON(ctx, path, nil)
-}
-
-func (c *Client) Rollup(ctx context.Context, typeID string, options RollupOptions) (json.RawMessage, error) {
-	return c.rollup(ctx, typeID, "rollup", options)
-}
-
-func (c *Client) DailyRollup(ctx context.Context, typeID string, options RollupOptions) (json.RawMessage, error) {
-	return c.rollup(ctx, typeID, "daily-rollup", options)
-}
-
-func (c *Client) rollup(ctx context.Context, typeID, operation string, options RollupOptions) (json.RawMessage, error) {
-	dataType, err := ValidateDataOperation(typeID, operation)
-	if err != nil {
-		return nil, err
-	}
-	if err := options.Validate(dataType, operation); err != nil {
-		return nil, err
-	}
-	start, end := options.bounds(operation)
-	path := "/v4/users/me/dataTypes/" + url.PathEscape(dataType.ID) + "/dataPoints:rollUp"
-	body := map[string]any{"pageSize": options.PageSize}
-	if options.DataSourceFamily != "" {
-		body["dataSourceFamily"] = "users/me/dataSourceFamilies/" + options.DataSourceFamily
-	}
-	if operation == "rollup" {
-		body["range"] = map[string]string{"startTime": start.UTC().Format(time.RFC3339Nano), "endTime": end.UTC().Format(time.RFC3339Nano)}
-		body["windowSize"] = formatGoogleDuration(options.Window)
-	} else {
-		path = strings.TrimSuffix(path, ":rollUp") + ":dailyRollUp"
-		windowDays := options.WindowDays
-		if windowDays == 0 {
-			windowDays = dataType.OperationDetails[operation].MinWindowDays
-		}
-		body["range"] = map[string]any{"start": civilDate(start), "end": civilDate(end)}
-		body["windowSizeDays"] = windowDays
-	}
-	return c.postPages(ctx, path, body, options.PageToken, options.AllPages)
 }
 
 func (c *Client) ExportExerciseTCX(ctx context.Context, id string, partial bool) ([]byte, error) {
@@ -385,17 +337,4 @@ func sleepContext(ctx context.Context, duration time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
-}
-
-func formatGoogleDuration(duration time.Duration) string {
-	seconds := duration / time.Second
-	nanos := duration % time.Second
-	if nanos == 0 {
-		return fmt.Sprintf("%ds", seconds)
-	}
-	return fmt.Sprintf("%d.%09ds", seconds, nanos)
-}
-
-func civilDate(value time.Time) map[string]any {
-	return map[string]any{"date": map[string]int{"year": value.Year(), "month": int(value.Month()), "day": value.Day()}}
 }

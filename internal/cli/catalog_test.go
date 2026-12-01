@@ -75,3 +75,42 @@ func TestDataDescribeUsesCatalogDetails(t *testing.T) {
 		t.Errorf("exit=%d stdout=%q stderr=%q", exit, stdout, stderr)
 	}
 }
+
+func TestDataDescribeShowsSourceFamilySupportOffline(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FITBITCTL_CLIENT_ID", "")
+	for _, test := range []struct {
+		id         string
+		operations map[string]bool
+	}{
+		{"sleep", map[string]bool{"list": false, "get": false, "reconcile": true}},
+		{"steps", map[string]bool{"list": true, "reconcile": true, "rollup": true, "daily-rollup": true}},
+		{"food", map[string]bool{"list": false, "get": false}},
+		{"food-measurement-unit", map[string]bool{"list": false, "get": false}},
+	} {
+		out, stderr, exit := runCLI(t, "data", "describe", test.id, "--json")
+		if exit != 0 || stderr != "" {
+			t.Fatalf("%s exit=%d stderr=%q", test.id, exit, stderr)
+		}
+		var catalog struct {
+			Operations       []string
+			OperationDetails map[string]struct{ SupportsDataSourceFamily *bool }
+		}
+		if err := json.Unmarshal([]byte(out), &catalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(catalog.Operations) != len(test.operations) {
+			t.Errorf("%s unexpected operations: %v", test.id, catalog.Operations)
+		}
+		for operation, want := range test.operations {
+			support := catalog.OperationDetails[operation].SupportsDataSourceFamily
+			if support == nil || *support != want || !slices.Contains(catalog.Operations, operation) {
+				t.Errorf("%s %s: got %+v, want explicit %t", test.id, operation, support, want)
+			}
+		}
+	}
+	out, stderr, exit := runCLI(t, "data", "describe", "sleep")
+	if exit != 0 || stderr != "" || !strings.Contains(out, "SOURCE FAMILY") {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", exit, out, stderr)
+	}
+}

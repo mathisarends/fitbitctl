@@ -19,7 +19,7 @@ func BuildTimeFilter(dataType DataType, start, end string) (string, error) {
 	if start == "" {
 		return "", errors.New("--end requires --start")
 	}
-	if dataType.Kind == "food" {
+	if dataType.Kind == KindFood {
 		return "", fmt.Errorf("data type %q does not support time filters", dataType.ID)
 	}
 	if dataType.ID == "electrocardiogram" && end != "" {
@@ -46,13 +46,13 @@ func BuildTimeFilter(dataType DataType, start, end string) (string, error) {
 
 func filterField(dataType DataType) (field, layout string) {
 	switch {
-	case dataType.Kind == "daily":
+	case dataType.Kind == KindDaily:
 		return dataType.FilterName + ".date", time.DateOnly
 	case dataType.ID == "sleep":
 		return "sleep.interval.end_time", time.RFC3339Nano
-	case dataType.Kind == "session" && dataType.ID != "electrocardiogram":
+	case dataType.Kind == KindSession && dataType.ID != "electrocardiogram":
 		return dataType.FilterName + ".interval.civil_start_time", civilTimeLayout
-	case dataType.Kind == "sample":
+	case dataType.Kind == KindSample:
 		return dataType.FilterName + ".sample_time.physical_time", time.RFC3339Nano
 	default:
 		return dataType.FilterName + ".interval.start_time", time.RFC3339Nano
