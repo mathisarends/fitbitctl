@@ -85,7 +85,11 @@ func (*dataTypesCommand) Run(runtime *Runtime) error {
 		writer := tabwriter.NewWriter(runtime.stdout, 0, 4, 2, ' ', 0)
 		_, _ = fmt.Fprintln(writer, "TYPE\tKIND\tOPERATIONS\tSCOPE")
 		for _, dataType := range googlehealth.DataTypes {
-			_, _ = fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", dataType.ID, dataType.Kind, strings.Join(dataType.Operations, ","), scopeSuffix(dataType.Scope))
+			operations := make([]string, len(dataType.Operations))
+			for index, operation := range dataType.Operations {
+				operations[index] = string(operation)
+			}
+			_, _ = fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", dataType.ID, dataType.Kind, strings.Join(operations, ","), scopeSuffix(dataType.Scope))
 		}
 		return writer.Flush()
 	})
@@ -99,7 +103,7 @@ func (command *dataDescribeCommand) Run(runtime *Runtime) error {
 	return runtime.output(dataType, func() error {
 		writer := tabwriter.NewWriter(runtime.stdout, 0, 4, 2, ' ', 0)
 		_, _ = fmt.Fprintf(writer, "Type\t%s\nKind\t%s\nFilter identifier\t%s\n\n", dataType.ID, dataType.Kind, dataType.FilterName)
-		_, _ = fmt.Fprintln(writer, "OPERATION\tCOMMAND\tREQUIRED SCOPES\tLIMITS")
+		_, _ = fmt.Fprintln(writer, "OPERATION\tCOMMAND\tREQUIRED SCOPES\tLIMITS\tSOURCE FAMILY")
 		for _, operation := range dataType.Operations {
 			detail := dataType.OperationDetails[operation]
 			scopes := make([]string, len(detail.RequiredScopes))
@@ -123,25 +127,29 @@ func (command *dataDescribeCommand) Run(runtime *Runtime) error {
 			if len(limits) == 0 {
 				limits = append(limits, "-")
 			}
-			_, _ = fmt.Fprintf(writer, "%s\tfitbitctl %s\t%s\t%s\n", operation, detail.Command, strings.Join(scopes, ", "), strings.Join(limits, ", "))
+			sourceFamily := "no"
+			if detail.SupportsDataSourceFamily {
+				sourceFamily = "yes"
+			}
+			_, _ = fmt.Fprintf(writer, "%s\tfitbitctl %s\t%s\t%s\t%s\n", operation, detail.Command, strings.Join(scopes, ", "), strings.Join(limits, ", "), sourceFamily)
 		}
 		return writer.Flush()
 	})
 }
 
 func (command *dataListCommand) Run(runtime *Runtime) error {
-	family := ""
+	var family googlehealth.SourceFamily
 	if command.DataSourceFamily != nil {
-		family = *command.DataSourceFamily
+		family = googlehealth.SourceFamily(*command.DataSourceFamily)
 	}
-	return runDataList(runtime, command.Type, "list", family, command.listFlags)
+	return runDataList(runtime, command.Type, googlehealth.OpList, family, command.listFlags)
 }
 
 func (command *dataReconcileCommand) Run(runtime *Runtime) error {
-	return runDataList(runtime, command.Type, "reconcile", command.DataSourceFamily, command.listFlags)
+	return runDataList(runtime, command.Type, googlehealth.OpReconcile, googlehealth.SourceFamily(command.DataSourceFamily), command.listFlags)
 }
 
-func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, flags listFlags) error {
+func runDataList(runtime *Runtime, typeID string, operation googlehealth.Operation, dataSourceFamily googlehealth.SourceFamily, flags listFlags) error {
 	dataType, err := googlehealth.ValidateDataOperation(typeID, operation)
 	if err != nil {
 		return err
@@ -175,7 +183,7 @@ func runDataList(runtime *Runtime, typeID, operation, dataSourceFamily string, f
 }
 
 func (command *dataGetCommand) Run(runtime *Runtime) error {
-	if _, err := googlehealth.ValidateDataOperation(command.Type, "get"); err != nil {
+	if _, err := googlehealth.ValidateDataOperation(command.Type, googlehealth.OpGet); err != nil {
 		return err
 	}
 	if err := googlehealth.ValidateDataPointID(command.ID); err != nil {
@@ -197,11 +205,23 @@ func (command *dataRollupCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
 	}
-	raw, err := runtime.rollup(command.Type, "rollup", googlehealth.RollupOptions{
+	options := googlehealth.PhysicalRollupOptions{
 		Start: start, End: end, Window: command.Window, PageSize: command.PageSize,
 		PageToken:        command.PageToken,
-		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
-	})
+		DataSourceFamily: googlehealth.SourceFamily(command.DataSourceFamily), AllPages: command.AllPages,
+	}
+	dataType, err := googlehealth.ValidateDataOperation(command.Type, googlehealth.OpRollup)
+	if err != nil {
+		return err
+	}
+	if err := options.Validate(dataType); err != nil {
+		return err
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	raw, err := client.Rollup(runtime.ctx, dataType.ID, options)
 	if err != nil {
 		return err
 	}
@@ -213,33 +233,27 @@ func (command *dataDailyRollupCommand) Run(runtime *Runtime) error {
 	if err != nil {
 		return &commandError{Code: "invalid_range", Message: err.Error(), ExitCode: 2, Cause: err}
 	}
-	raw, err := runtime.rollup(command.Type, "daily-rollup", googlehealth.RollupOptions{
+	options := googlehealth.DailyRollupOptions{
 		Start: start, End: end, WindowDays: command.WindowDays, PageSize: command.PageSize,
 		PageToken:        command.PageToken,
-		DataSourceFamily: command.DataSourceFamily, AllPages: command.AllPages,
-	})
+		DataSourceFamily: googlehealth.SourceFamily(command.DataSourceFamily), AllPages: command.AllPages,
+	}
+	dataType, err := googlehealth.ValidateDataOperation(command.Type, googlehealth.OpDailyRollup)
+	if err != nil {
+		return err
+	}
+	if err := options.Validate(dataType); err != nil {
+		return err
+	}
+	client, err := runtime.client()
+	if err != nil {
+		return err
+	}
+	raw, err := client.DailyRollup(runtime.ctx, dataType.ID, options)
 	if err != nil {
 		return err
 	}
 	return runtime.output(raw, func() error { return writePrettyJSON(runtime.stdout, raw) }, "rollupDataPoints", "nextPageToken")
-}
-
-func (runtime *Runtime) rollup(typeID, operation string, options googlehealth.RollupOptions) (json.RawMessage, error) {
-	dataType, err := googlehealth.ValidateDataOperation(typeID, operation)
-	if err != nil {
-		return nil, err
-	}
-	if err := options.Validate(dataType, operation); err != nil {
-		return nil, err
-	}
-	client, err := runtime.client()
-	if err != nil {
-		return nil, err
-	}
-	if operation == "daily-rollup" {
-		return client.DailyRollup(runtime.ctx, dataType.ID, options)
-	}
-	return client.Rollup(runtime.ctx, dataType.ID, options)
 }
 
 func (command *exerciseExportTCXCommand) Run(runtime *Runtime) error {

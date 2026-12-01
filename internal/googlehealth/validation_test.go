@@ -1,13 +1,66 @@
 package googlehealth
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestRollupPayloadUsesTheDocumentedWindowAndRange(t *testing.T) {
+	requests := make(chan map[string]any, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		requests <- body
+		_, _ = io.WriteString(writer, `{"rollupDataPoints":[{"futureField":{"counter":9007199254740993}}]}`)
+	}))
+	defer server.Close()
+	client := testClient(t, server.URL, &Token{AccessToken: "test", Expiry: time.Now().Add(time.Hour)})
+	start := time.Date(2026, 7, 1, 0, 0, 0, 123000000, time.FixedZone("test", 2*60*60))
+	end := start.AddDate(0, 0, 1)
+	for _, test := range []struct {
+		call func() (json.RawMessage, error)
+		want string
+	}{
+		{
+			func() (json.RawMessage, error) {
+				return client.Rollup(t.Context(), "steps", PhysicalRollupOptions{Start: start, End: end, Window: 1500 * time.Millisecond})
+			},
+			`{"pageSize":0,"windowSize":"1.500000000s","range":{"startTime":"2026-06-30T22:00:00.123Z","endTime":"2026-07-01T22:00:00.123Z"}}`,
+		},
+		{
+			func() (json.RawMessage, error) {
+				return client.DailyRollup(t.Context(), "steps", DailyRollupOptions{
+					Start: start, End: end, PageSize: 5, PageToken: "continue", DataSourceFamily: AllSources,
+				})
+			},
+			`{"pageSize":5,"pageToken":"continue","dataSourceFamily":"users/me/dataSourceFamilies/all-sources","windowSizeDays":1,
+			"range":{"start":{"date":{"year":2026,"month":7,"day":1}},"end":{"date":{"year":2026,"month":7,"day":2}}}}`,
+		},
+	} {
+		raw, err := test.call()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"futureField":{"counter":9007199254740993}`) {
+			t.Errorf("unknown field changed: %s", raw)
+		}
+		var want map[string]any
+		if err := json.Unmarshal([]byte(test.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-requests; !reflect.DeepEqual(got, want) {
+			t.Errorf("request = %#v, want %#v", got, want)
+		}
+	}
+}
 
 func TestRequestsUseCanonicalDataTypeIDs(t *testing.T) {
 	type observedRequest struct{ path, body string }
@@ -23,14 +76,16 @@ func TestRequestsUseCanonicalDataTypeIDs(t *testing.T) {
 	defer server.Close()
 	client := testClient(t, server.URL, &Token{AccessToken: "test", Expiry: time.Now().Add(time.Hour)})
 	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	options := RollupOptions{Start: start, End: start.Add(24 * time.Hour), Window: time.Second}
+	end := start.Add(24 * time.Hour)
+	physical := PhysicalRollupOptions{Start: start, End: end, Window: time.Second}
+	daily := DailyRollupOptions{Start: start, End: end}
 	for _, test := range []struct {
 		id, path string
 		call     func(string) error
 	}{
 		{"sleep", "/sleep/dataPoints/id", func(id string) error { _, err := client.GetData(t.Context(), id, "id"); return err }},
-		{"heart-rate", "/heart-rate/dataPoints:rollUp", func(id string) error { _, err := client.Rollup(t.Context(), id, options); return err }},
-		{"heart-rate", "/heart-rate/dataPoints:dailyRollUp", func(id string) error { _, err := client.DailyRollup(t.Context(), id, options); return err }},
+		{"heart-rate", "/heart-rate/dataPoints:rollUp", func(id string) error { _, err := client.Rollup(t.Context(), id, physical); return err }},
+		{"heart-rate", "/heart-rate/dataPoints:dailyRollUp", func(id string) error { _, err := client.DailyRollup(t.Context(), id, daily); return err }},
 	} {
 		if err := test.call(test.id); err != nil {
 			t.Fatal(err)
@@ -69,13 +124,14 @@ func TestRollupLimitsPreventInvalidRequests(t *testing.T) {
 		{"steps", "invalid_window", false, 0, 1, 999 * time.Millisecond},
 		{"steps", "", false, 0, 1, time.Second},
 	} {
-		options := RollupOptions{Start: start, End: start.AddDate(0, 0, test.rangeDays), PageSize: test.pageSize, Window: test.window}
-		call := client.Rollup
-		if test.daily {
-			call = client.DailyRollup
-		}
+		end := start.AddDate(0, 0, test.rangeDays)
 		before := len(requests)
-		_, err := call(t.Context(), test.typeID, options)
+		var err error
+		if test.daily {
+			_, err = client.DailyRollup(t.Context(), test.typeID, DailyRollupOptions{Start: start, End: end, PageSize: test.pageSize})
+		} else {
+			_, err = client.Rollup(t.Context(), test.typeID, PhysicalRollupOptions{Start: start, End: end, PageSize: test.pageSize, Window: test.window})
+		}
 		if test.wantError == "" {
 			if err != nil || len(requests) != before+1 {
 				t.Errorf("%+v: err=%v requests=%d", test, err, len(requests)-before)

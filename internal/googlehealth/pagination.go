@@ -23,12 +23,9 @@ func (c *Client) getPages(ctx context.Context, path string, query url.Values, al
 	})
 }
 
-func (c *Client) postPages(ctx context.Context, path string, body map[string]any, pageToken string, allPages bool) (json.RawMessage, error) {
+func (c *Client) postPages(ctx context.Context, path, pageToken string, allPages bool, body func(cursor string) any) (json.RawMessage, error) {
 	return c.collectPages(ctx, pageToken, allPages, func(ctx context.Context, cursor string) (json.RawMessage, error) {
-		if cursor != "" {
-			body["pageToken"] = cursor
-		}
-		encoded, err := json.Marshal(body)
+		encoded, err := json.Marshal(body(cursor))
 		if err != nil {
 			return nil, err
 		}

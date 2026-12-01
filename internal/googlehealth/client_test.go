@@ -40,7 +40,7 @@ func TestReconcileSetsWearableDataSourceFamily(t *testing.T) {
 	}))
 	defer server.Close()
 	client := testClient(t, server.URL, &Token{AccessToken: "access", Expiry: time.Now().Add(time.Hour)})
-	_, err := client.ListData(context.Background(), "steps", "reconcile", ListOptions{DataSourceFamily: "google-wearables"})
+	_, err := client.ListData(context.Background(), "steps", OpReconcile, ListOptions{DataSourceFamily: GoogleWearables})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestRollupBody(t *testing.T) {
 	defer server.Close()
 	client := testClient(t, server.URL, &Token{AccessToken: "access", Expiry: time.Now().Add(time.Hour)})
 	start := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	_, err := client.Rollup(context.Background(), "steps", RollupOptions{Start: start, End: start.Add(24 * time.Hour), Window: time.Hour})
+	_, err := client.Rollup(context.Background(), "steps", PhysicalRollupOptions{Start: start, End: start.Add(24 * time.Hour), Window: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func ValidateDataOperation(typeID, operation string) (DataType, error) {
+func ValidateDataOperation(typeID string, operation Operation) (DataType, error) {
 	dataType, err := FindDataType(typeID)
 	if err != nil {
 		return DataType{}, err
@@ -24,43 +24,41 @@ func ValidateDataPointID(id string) error {
 	return nil
 }
 
-func (options ListOptions) Validate(dataType DataType, operation string) error {
-	if operation == "list" && options.DataSourceFamily != "" {
-		switch dataType.ID {
-		case "sleep", "food", "food-measurement-unit":
-			return inputError("invalid_data_source_family", "data list %s does not support --data-source-family", dataType.ID)
-		}
-	}
-	return validatePageSize(options.PageSize, dataType.OperationDetails[operation].MaxPageSize)
-}
-
-func (options RollupOptions) Validate(dataType DataType, operation string) error {
-	start, end := options.bounds(operation)
-	if options.Start.IsZero() || options.End.IsZero() || !end.After(start) {
-		return inputError("invalid_range", "rollup requires an end after start")
-	}
+func (options ListOptions) Validate(dataType DataType, operation Operation) error {
 	detail := dataType.OperationDetails[operation]
-	maxRange := time.Duration(detail.MaxRangeDays) * 24 * time.Hour
-	if end.Sub(start) > maxRange {
-		return inputError("invalid_range", "range for %s exceeds API maximum of %d days", dataType.ID, detail.MaxRangeDays)
-	}
-	if err := validatePageSize(options.PageSize, detail.MaxPageSize); err != nil {
+	if err := detail.validateSourceFamily(dataType.ID, options.DataSourceFamily); err != nil {
 		return err
 	}
-	if detail.MinWindowSeconds > 0 && options.Window < time.Duration(detail.MinWindowSeconds)*time.Second {
-		return inputError("invalid_window", "physical rollup window must be at least %d second", detail.MinWindowSeconds)
-	}
-	if detail.MinWindowDays > 0 && options.WindowDays != 0 && options.WindowDays < detail.MinWindowDays {
-		return inputError("invalid_window", "daily rollup window must be at least %d day", detail.MinWindowDays)
-	}
-	return nil
+	return validatePageSize(options.PageSize, detail.MaxPageSize)
 }
 
-func (options RollupOptions) bounds(operation string) (start, end time.Time) {
-	if operation == "daily-rollup" {
-		return civilDay(options.Start), civilDay(options.End)
+func (detail DataOperation) validateSourceFamily(typeID string, family SourceFamily) error {
+	if family == "" {
+		return nil
 	}
-	return options.Start, options.End
+	if !detail.SupportsDataSourceFamily {
+		return inputError("invalid_data_source_family", "%s %s does not support --data-source-family", detail.Command, typeID)
+	}
+	switch family {
+	case AllSources, GoogleWearables, GoogleSources, SelfSources:
+		return nil
+	default:
+		return inputError("invalid_data_source_family", "unknown data source family %q", family)
+	}
+}
+
+func validateRollupRange(typeID string, detail DataOperation, start, end time.Time, pageSize int, family SourceFamily) error {
+	if start.IsZero() || end.IsZero() || !end.After(start) {
+		return inputError("invalid_range", "rollup requires an end after start")
+	}
+	maxRange := time.Duration(detail.MaxRangeDays) * 24 * time.Hour
+	if end.Sub(start) > maxRange {
+		return inputError("invalid_range", "range for %s exceeds API maximum of %d days", typeID, detail.MaxRangeDays)
+	}
+	if err := validatePageSize(pageSize, detail.MaxPageSize); err != nil {
+		return err
+	}
+	return detail.validateSourceFamily(typeID, family)
 }
 
 func validatePageSize(size, limit int) error {

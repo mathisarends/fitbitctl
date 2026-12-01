@@ -88,7 +88,8 @@ one page, or `--page-token` to start at a specific page.
 `data types` is the authoritative local catalog. Every type has a record kind,
 scope, filter identifier, and set of supported read operations. `data types
 --json` also includes `operationDetails` with the CLI command path, required
-OAuth scopes, and any page, range, or window limits per operation.
+OAuth scopes, any page, range, or window limits, and a
+`supportsDataSourceFamily` boolean for each operation.
 
 Use `fitbitctl data describe TYPE` to see these details for one type. Human
 output abbreviates the common Google Health scope prefix. With `--json`, the
